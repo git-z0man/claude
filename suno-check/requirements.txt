@@ -1,0 +1,9 @@
+numpy
+scipy
+soundfile
+pyloudnorm
+librosa
+torch
+torchaudio
+demucs
+faster-whisper
