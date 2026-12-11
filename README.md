@@ -73,12 +73,21 @@ claude.ai-Artifact. Dort braucht die App keinen API-Key und kein Copy-Paste:
   Einstellungen-Block (Modell, Max Mode, Variety, Vocal Gender, Duration,
   Weirdness, Style Influence) per `audio-create`, wartet mit `audio-wait` und
   zeigt beide Takes mit Link. Eine gesetzte Duration geht immer mit
-  `duration_strict: false` raus.
+  `duration_strict: false` raus. Mit gewählter Voice geht zusätzlich
+  Audio Influence mit (Regler im Suno-Bereich, Start 70 %). Stehen
+  Duett-Tags (`[Male]`, `[Female]`, `[Both]`) in den Lyrics, bleibt
+  Vocal Gender weg.
+
+Veröffentlicht unter <https://claude.ai/artifact/NJQqBA2rqytaoh1Vv51KFy>
+(privat, bis es über das Teilen-Menü freigegeben wird). Die GitHub-Pages-Version
+verlinkt dorthin.
 
 Veröffentlichen mit dem Artifact-Tool: `suno-artifact.html` als Seite,
 `suno.tsx` als Zusatzdatei (`contentType: text/plain`), Capabilities
 `{mcp: {servers: [{server: "Suno", tools: ["audio-create", "audio-wait", "voices-list"]}]}, sample: {}}`.
 Auf GitHub Pages fehlt diese Laufzeit, dort bleibt es beim Kopieren.
+Nach jeder Änderung an `suno.tsx` das Artifact neu veröffentlichen, sonst
+läuft dort der alte Stand.
 
 ## Eine neue App hinzufügen
 

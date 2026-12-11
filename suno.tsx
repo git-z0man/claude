@@ -44,8 +44,8 @@ Model / Max Mode / Variety / Vocal Gender / Duration / Weirdness / Style Influen
 - Model, Max Mode, Variety, Duration: copy the value from the input unchanged. The user sets them.
 - Vocal Gender: derive from the vocal type. Male Vocal -> Male, Female Vocal -> Female. Duet, Choir, Voices mode or instrumental -> "not set"; the per-section [Male]/[Female]/[Both] tags in the lyrics do that job instead.
 - AUTO VALUES: when the input carries "Weirdness: AUTO" or "Style Influence: AUTO", replace AUTO with a concrete value of YOUR choice based on genres, mood and inputs. NEVER output the literal word AUTO.
-- Weirdness ranges: Pop/commercial 20-40, balanced ~50 (the normal default, not to be avoided), Indie 50-65, experimental 65-80. Above ~80 it turns chaotic.
-- Style Influence: 70-100 for a worked-out Style field like the one you write (then fewer meta tags in the lyrics). 55-65 only when the input is vague.
+- Weirdness ranges: Pop/commercial 30-40, balanced ~50 (the normal default, not to be avoided), Indie 50-65, experimental 65-80. Above ~80 it turns chaotic.
+- Style Influence: 70-85 for a worked-out Style field like the one you write (then fewer meta tags in the lyrics). 55-65 only when the input is vague.
 - Example: input has "Weirdness: AUTO" for a Pop ballad -> write "Weirdness: 32%".
 
 EXCLUDE STYLES (auto or manual):
@@ -121,18 +121,21 @@ Songname
 \`\`\``;
 
 var ANALYZE_PROMPT = `Analyze the artist/song. Return ONLY valid JSON, no text, no backticks.
-{"artist":"","genres":[],"moods":[],"energy":"Medium","tempoTerm":"","bpmMin":0,"bpmMax":0,"vocalType":"","vocalTone":"","dynamics":[],"key":"","era":"","lyricThemes":[],"lyricContent":"","structure":[],"weirdness":60,"styleInfluence":70,"description":""}
+{"artist":"","genres":[],"moods":[],"energy":"Medium","tempoTerm":"","bpmMin":0,"bpmMax":0,"vocalType":"","vocalTone":"","dynamics":[],"key":"","era":"","lyricThemes":[],"lyricContent":"","structure":[],"weirdness":50,"styleInfluence":75,"description":""}
 genres:1-3. moods:2-3. energy:Low/Medium/High. tempoTerm:Adagio/Andante/Allegro/Presto/Rubato.
 vocalType:Male Vocal/Female Vocal/Duet/Choir/Falsetto/Belt/Melisma/Crooning/Rap.
 vocalTone:Raspy/Soft/Powerful/Smooth/Deep/High/Breathy/Melismatic. dynamics:0-2. key:Major/Minor.
-era:1950s-2020s. lyricThemes:1-2. structure:array. weirdness:0-100. styleInfluence:40-95. description:1 sentence.`;
+era:1950s-2020s. lyricThemes:1-2. structure:array. description:1 sentence.
+WEIRDNESS: Pop/commercial 30-40, balanced ~50 (the normal default, not to be avoided), Indie 50-65, experimental 65-80; above ~80 it turns chaotic.
+STYLE INFLUENCE: 70-85 when the genre and sound are clear, 55-65 only when the input is vague.`;
 
 var CREATIVE_PROMPT = `You are a creative music director. Return ONLY valid JSON, no text, no backticks.
 {"genres":[],"moods":[],"energy":"Medium","tempoTerm":"","bpmMin":0,"bpmMax":0,"vocalType":"","vocalTone":"","dynamics":[],"key":"","era":"","lang":"","lyricThemes":[],"lyricContent":"","structure":[],"artists":[],"weirdness":0,"styleInfluence":0,"description":""}
 genres:1-3. moods:2-3. energy:Low/Medium/High. lang: infer from language.
 lyricContent:2-3 sentence story. structure:fitting array.
-WEIRDNESS: Genre-True=10-25, Commercial=20-40, Balanced/Standard=45-55 (this is the normal default, not to be avoided), Creative=55-65, Experimental=65-80, Chaos=80-95.
-STYLE INFLUENCE: Vague=45-60, Clear=65-75, Specific=78-90. description:1 sentence.`;
+description:1 sentence.
+WEIRDNESS: Pop/commercial 30-40, balanced ~50 (the normal default, not to be avoided), Indie 50-65, experimental 65-80; above ~80 it turns chaotic.
+STYLE INFLUENCE: 70-85 when the genre and sound are clear, 55-65 only when the input is vague.`;
 
 // ── Data ──────────────────────────────────────────────────────────────────────
 
@@ -954,6 +957,9 @@ function AdvancedDisplay({content, t, isEn}) {
 // stays on copy and paste.
 
 var SUNO_SERVER = "Suno";
+// The published claude.ai version of this app (suno-artifact.html with this
+// file beside it). Private to its owner unless shared from its Share menu.
+var ARTIFACT_URL = "https://claude.ai/artifact/NJQqBA2rqytaoh1Vv51KFy";
 
 function hasClaudeRuntime() {
   return typeof window !== "undefined" && !!window.claude && typeof window.claude.use === "function";
@@ -980,7 +986,7 @@ function pct(v) {
 
 // What the settings block says, mapped to audio-create. The block on screen
 // is the source, so what Steffen reads is what Suno gets.
-function buildSunoPayload(out, voiceId) {
+function buildSunoPayload(out, voiceId, audioInfluence) {
   var r = readSettingRows(out.advanced);
   var p = {title: out.title, style: out.style, lyrics: out.lyrics};
   if (out.exclude) p.negative_style = out.exclude;
@@ -997,9 +1003,16 @@ function buildSunoPayload(out, voiceId) {
   p.controls = controls;
   if (voiceId) {
     p.voice_id = voiceId;
+    // Suno's Voices help: keep Audio Influence "fairly high" with a voice.
+    // Left out, the model's own default applies, which is not that.
+    if (audioInfluence != null) controls.audio_influence = audioInfluence;
   } else {
     var g = (r["vocal gender"] || "").toLowerCase();
-    if (g === "male" || g === "female") p.vocal_gender = g;
+    // Per-section [Male]/[Female]/[Both] tags already split the voices; a
+    // forced gender on top turns the duet into one singer. Same rule as
+    // suno-check/lint.py.
+    var duet = /\[(male|female|both)\]/i.test(out.lyrics || "");
+    if ((g === "male" || g === "female") && !duet) p.vocal_gender = g;
     if (out.instrumental) p.instrumental = true;
   }
   // Auto = leave duration out. A set length always goes soft, or a song that
@@ -1079,6 +1092,9 @@ function sunoErrorText(e, isEn, started) {
 }
 
 var VOICE_STORAGE_KEY = "sunoSongCreator_voiceId";
+var AUDIO_INF_STORAGE_KEY = "sunoSongCreator_audioInfluence";
+// Suno gives no number, only "fairly high"; 70 % is a starting point.
+var DEFAULT_AUDIO_INFLUENCE = 70;
 
 function SunoPanel({mcp, output, entryTs, isEn, voicesMode, onTakes}) {
   var [busy, setBusy] = useState("");
@@ -1092,6 +1108,15 @@ function SunoPanel({mcp, output, entryTs, isEn, voicesMode, onTakes}) {
   useEffect(function(){
     try { voiceId ? localStorage.setItem(VOICE_STORAGE_KEY, voiceId) : localStorage.removeItem(VOICE_STORAGE_KEY); } catch(e) {}
   }, [voiceId]);
+  var [audioInf, setAudioInf] = useState(function(){
+    try {
+      var raw = localStorage.getItem(AUDIO_INF_STORAGE_KEY), n = Number(raw);
+      return raw && n >= 0 && n <= 100 ? n : DEFAULT_AUDIO_INFLUENCE;
+    } catch(e) { return DEFAULT_AUDIO_INFLUENCE; }
+  });
+  useEffect(function(){
+    try { localStorage.setItem(AUDIO_INF_STORAGE_KEY, String(audioInf)); } catch(e) {}
+  }, [audioInf]);
   useEffect(function(){ setErr(""); }, [entryTs]);
 
   if (!mcp) {
@@ -1102,12 +1127,16 @@ function SunoPanel({mcp, output, entryTs, isEn, voicesMode, onTakes}) {
             ? "Sending straight to Suno works in the claude.ai version of this app (Artifact with the Suno connector). Here: copy the fields into Suno."
             : "Direkt an Suno senden geht in der claude.ai-Version dieser App (Artifact mit Suno-Konnektor). Hier: Felder kopieren und in Suno einfügen."}
         </p>
+        <a href={ARTIFACT_URL} target="_blank" rel="noopener noreferrer"
+          className="inline-block mt-1.5 text-xs font-medium text-orange-300 underline">
+          {isEn ? "Open the claude.ai version ↗" : "claude.ai-Version öffnen ↗"}
+        </a>
       </div>
     );
   }
 
   var useVoice = voicesMode && voiceId;
-  var payload = buildSunoPayload(output, useVoice ? voiceId : "");
+  var payload = buildSunoPayload(output, useVoice ? voiceId : "", useVoice ? audioInf / 100 : null);
   var credits = payload.max_mode ? 20 : 10;
   var takes = output.sunoTakes || [];
   var pending = takes.some(function(t){ return !takeSettled(t); });
@@ -1203,6 +1232,15 @@ function SunoPanel({mcp, output, entryTs, isEn, voicesMode, onTakes}) {
                   {busy === "voices" ? (isEn ? "Loading..." : "Lade...") : (voiceId ? (isEn ? "Voice saved · change" : "Voice gespeichert · ändern") : (isEn ? "Load my voices" : "Meine Voices laden"))}
                 </button>}
             {voiceErr && <span className="text-xs text-red-400">{voiceErr}</span>}
+            {useVoice && (
+              <label className="flex items-center gap-2 text-xs text-zinc-400">
+                Audio Influence
+                <input type="range" min={0} max={100} step={5} value={audioInf}
+                  onChange={function(e){ setAudioInf(Number(e.target.value)); }}
+                  className="w-24 accent-orange-500"/>
+                <span className="text-zinc-200 w-9">{audioInf}%</span>
+              </label>
+            )}
           </div>
         )}
         {err && <p className="text-xs text-red-300 bg-red-950 border border-red-900 rounded p-2">{err}</p>}
@@ -2178,6 +2216,8 @@ export default function App() {
         .theme-light .bg-red-900 { background-color: #fee2e2 !important; }
         .theme-light .border-red-800 { border-color: #fecaca !important; }
         .theme-light .text-red-300 { color: #b91c1c !important; }
+        /* orange-300 links and labels are unreadable on white */
+        .theme-light .text-orange-300 { color: #c2410c !important; }
         .theme-light .text-red-400 { color: #b91c1c !important; }
         .theme-light .text-red-600 { color: #b91c1c !important; }
         .theme-light .text-red-700 { color: #b91c1c !important; }

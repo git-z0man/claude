@@ -10,7 +10,7 @@
 > Wenn Suno etwas ändert: erst hier pflegen, dann entscheiden, ob es
 > verhaltensrelevant ist und in den System-Prompt muss.
 
-**Stand: 3. Oktober 2026**
+**Stand: 3. Oktober 2026 · Einstellungen abgeglichen am 11. Dezember 2026**
 
 ---
 
@@ -734,11 +734,11 @@ Standardwert 50 %. Niedrig (0–30 %) für lose Interpretation, hoch (70–100 %
 
 Variety ersetzt Weirdness nicht. Laut Suno verändert der Regler die Style-Prompts, um Varianz zu erzeugen. Auf Off behält man die volle Kontrolle über die eigenen Style-Tags (offiziell).
 
-Stufen in der Reihenfolge des Reglers (verifiziert): **Off, Normal, Extra, High, Max**.
+Stufen in der Reihenfolge des Reglers: **Off, Normal, High, Extra, Max**. So nummeriert sie der Suno-Konnektor (`controls.variety` 0 bis 4, Stand 11. Dezember 2026), und so ordnen auch Community-Guides die UI-Texte zu: Off „Exact style", Normal „Balanced variety", High „Distinct styles", Extra „Bold exploration", Max „Unreasonably varied". Eine frühere Notiz hier nannte Extra vor High; sie widerspricht beiden Quellen. Die App folgt dem Konnektor.
 
-Die Community zitiert die UI-Texte „Exact style", „Balanced variety", „Distinct styles", „Bold exploration" und „Unreasonably varied". Für Off, Normal und Max ist die Zuordnung eindeutig. Welche der beiden mittleren Beschreibungen zu Extra und welche zu High gehört, ist offen.
+**Offizielle Empfehlung:** Wer die volle Kontrolle über die eigenen Style-Tags behalten will, stellt Variety auf 0 (v6-FAQ). v6 und v6-mini stehen standardmäßig auf Normal.
 
-**Empfehlung:** Bei einem ausgearbeiteten Style-Prompt Variety immer auf Off setzen. **Da v6 und v6-mini standardmäßig auf Normal stehen, muss das aktiv umgestellt werden.** Höhere Stufen nur zur Ideensuche.
+**Projektstandard seit 7. November 2026:** Variety High (`controls.variety: 2`), zusammen mit Max Mode an. Bewusst abweichend von der Suno-Empfehlung, damit sich die beiden Takes eines Aufrufs hörbar unterscheiden. Für einen Style, der Wort für Wort gelten soll, in der App auf Off stellen.
 
 ### Max Mode (neu in v6, echter UI-Schalter)
 
@@ -751,6 +751,19 @@ Ein Schalter, der Suno mehr Rechenaufwand für ein präziseres Ergebnis investie
 Für kurze Ideen und Tests reicht der Standardmodus.
 
 **⚠️ Nur über den Schalter.** `[Is_MAX_MODE: MAX]` im Style- oder Lyrics-Feld hat keine Wirkung.
+
+### Über den Suno-Konnektor (`audio-create`, Stand 11. Dezember 2026)
+
+So beschreibt das Schema des Konnektors die Einstellungen, die die Artifact-Version der App sendet:
+
+- **Modelle:** `v6`, `v6-wild`, `v6-mini` (aus `allowed_models` des Premier-Kontos). Ohne Angabe gilt der Standard des Tarifs.
+- **Duration:** 15 bis 360 Sekunden, ein Ziel, keine Garantie. `duration_strict` ist an, sobald `duration` gesetzt ist: Der Song wird dann am Ziel hart abgeschnitten und verliert sein Outro. Die App setzt deshalb immer `duration_strict: false` oder lässt die Dauer ganz weg. In der Weboberfläche geht der Regler laut Community-Guides ab 0:10.
+- **Max Mode:** kostet ein Vielfaches der Credits (Projekterfahrung: 20 statt 10 pro Aufruf mit zwei Songs). Braucht `lyrics` oder `style`.
+- **Regler:** `weirdness`, `style_influence` und `audio_influence` als Bruch 0 bis 1 (die Oberfläche zeigt 0 bis 100 %), `variety` als ganze Zahl 0 bis 4. Ein weggelassener Regler behält den Modellstandard; 0 ist ein echter Wert.
+- **Vocal Gender:** nur `male` oder `female`; eine Voice hat Vorrang. Bei Duett-Tags (`[Male]`, `[Female]`, `[Both]`) lässt die App das Feld weg, wie `suno-check/lint.py` es verlangt.
+- **Limits:** Style und Exclude je 1000 Zeichen, Lyrics 5000, Titel 256 (die App hält den Titel bei 100).
+
+**Projektwerte (Skill `suno-songwriter`):** Modell v6 (v6-wild für Experimente und Rock), Max Mode an, Variety High, Weirdness bei Pop 30–40 %, Style Influence 70–85 %, Duration weglassen.
 
 ### Empfohlene Kombinationen
 
@@ -803,6 +816,8 @@ Für Voices, Custom Models und My Taste soll laut Suno ein kompatibles Modell ge
 - Die UI bietet ein Ein-Klick-„Upgrade Voice to v6" an. Unterschieden werden „Voice (new)" und „Style Voice (legacy)".
 - Voices funktionieren nicht bei Instrumentals.
 - Einzelberichte nennen Stimmdrift mitten im Song.
+
+**Audio Influence mit Voice (offiziell):** Laut Voices-Hilfe soll der Audio-Influence-Regler „fairly high" stehen, eine Zahl nennt Suno nicht. Über den Konnektor geht `controls.audio_influence` nur zusammen mit einer `voice_id`, sonst 400. Die App sendet ihn deshalb nur mit gewählter Voice, Startwert 70 % (eigene Wahl, kein Suno-Wert).
 
 **Prompting mit Voice (v5.5-Praxis, für v6 nicht validiert):** Geschlechts-Deskriptoren weglassen, da die Stimme bekannt ist · frei gewordene Zeichen für Produktionsdetails nutzen · Weirdness eher niedrig halten
 
