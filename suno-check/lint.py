@@ -87,8 +87,8 @@ def lint(p):
         err.append("Exclude Styles ohne „no/without“ schreiben, nur schlichte Begriffe")
 
     # --- Einstellungen ---
-    if p.get("model") not in ("v6", "v6-wild", "v6-mini"):
-        err.append(f"Modell „{p.get('model')}“ ungültig (v6, v6-wild, v6-mini)")
+    if p.get("model") not in ("v6.1", "v6.1-wild", "v6", "v6-wild", "v6-mini"):
+        err.append(f"Modell „{p.get('model')}“ ungültig (v6.1, v6.1-wild, v6, v6-wild, v6-mini)")
     if p.get("max_mode") is not True:
         warn.append("max_mode nicht true (Projektstandard: an)")
     if (p.get("controls") or {}).get("variety") != 2:
