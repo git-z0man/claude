@@ -12,8 +12,8 @@ Live unter: <https://git-z0man.github.io/claude/>
 |------|-------------|
 | `/` (`index.html`) | Landing Page mit Links zu allen Apps |
 | `/bsig.html` | **BSIG 2025 Scope Checker** — prüft, ob ein deutsches Maschinen-/Elektronik-Unternehmen unter das BSIG 2025 (NIS-2-Umsetzung DE) fällt. WZ-Klassifikation, MSP-Hinweise, Erheblichkeitsschwelle. |
-| `/nisg.html` | **NISG 2026 Scope Checker** — prüft, ob ein österreichisches Unternehmen als wesentliche oder wichtige Einrichtung unter das NISG 2026 (NIS-2-Umsetzung AT, in Kraft ab 1. Oktober 2026) fällt. Sektor-Klassifikation gegen Anlagen 1 + 2, Size-Cap-Rule (EU 2003/361), ÖNACE-Recherche via firmenabc.at. |
-| `/suno.html` | **SUNO Song Creator** — generiert optimierte Songprompts für SUNO v6. Als claude.ai-Artifact (`suno-artifact.html`) schickt er den Song direkt über den Suno-Konnektor an Suno. |
+| `/nisg.html` | **NISG 2026 Scope Checker** — prüft, ob ein österreichisches Unternehmen als wesentliche oder wichtige Einrichtung unter das NISG 2026 (NIS-2-Umsetzung AT, in Kraft seit 1. Oktober 2026) fällt. Sektor-Klassifikation gegen Anlagen 1 + 2, Size-Cap-Rule (EU 2003/361), ÖNACE-Recherche via firmenabc.at. |
+| `/suno.html` | **SUNO Song Creator** — generiert optimierte Songprompts für SUNO v6.1. Als claude.ai-Artifact (`suno-artifact.html`) schickt er den Song direkt über den Suno-Konnektor an Suno. |
 
 Alle Apps teilen sich den API-Key (gleicher `localStorage`-Schlüssel
 `anthropicApiKey`).
@@ -61,12 +61,33 @@ Alle Apps teilen sich den API-Key (gleicher `localStorage`-Schlüssel
   Der Prompt ist ein Destillat daraus (nur verhaltensrelevante Regeln, weil er
   bei jedem API-Call mitgeht). Bei Suno-Änderungen erst dort pflegen.
 
+## Verwendete Claude-Modelle
+
+| App | Aufgabe | Modell |
+|-----|---------|--------|
+| bsig, nisg | Firmendaten per Websuche auslesen | Haiku 5.5 |
+| bsig, nisg | WZ- bzw. Sektor-Einstufung | Sonnet 5.6 |
+| suno | Schnell / Premium (Standard) / Max | Sonnet 5.6 / Opus 5.6 / Fable 5.2 |
+| alle | Verbindungstest beim Laden | Haiku 5.5 |
+
+- Bei Sonnet, Opus und Fable ist `fallbacks: "default"` gesetzt: Lehnt ein
+  Sicherheitsfilter eine Anfrage ab, versucht die API es im selben Aufruf mit
+  einem anderen Modell. Für Haiku gibt es das nicht.
+- Opus 5.6 und Fable 5.2 setzen voraus, dass Anthropic die Daten 30 Tage
+  speichern darf. Für Konten mit Zero Data Retention lehnt die API sie ab.
+- Beim Modellwechsel die Modellseite prüfen: Welche `thinking`- und
+  `effort`-Werte erlaubt sind, unterscheidet sich je Modell, falsche Werte
+  geben einen Fehler 400.
+
 ## SUNO Song Creator als claude.ai-Artifact
 
 `suno-artifact.html` lädt dieselbe `suno.tsx` als veröffentlichtes
 claude.ai-Artifact. Dort braucht die App keinen API-Key und kein Copy-Paste:
 
-- Claude kommt über die Artifact-Capability `sample`.
+- Claude kommt über die Artifact-Capability `sample`. Die App nennt dort dasselbe
+  Modell wie auf GitHub Pages; gibt der Tarif es nicht her, antwortet das
+  Standardmodell von claude.ai. Welches Modell es war, steht im Ergebnis unter
+  „Verwendete Einstellungen“.
 - Suno kommt über die Capability `mcp` mit dem Suno-Konnektor des Betrachters
   (Werkzeuge `audio-create`, `audio-wait`, `voices-list`). Der Button
   „An Suno senden“ schickt Lyrics, Style, Exclude Styles, Titel und den

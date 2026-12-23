@@ -3256,8 +3256,20 @@ function parseJson(txt) {
 }
 
 async function callClaude(messages, useWebSearch, maxTokens, signal, timeoutMs) {
-  var body = { model: "claude-haiku-4-5", max_tokens: maxTokens || 800, messages };
-  if (useWebSearch) body.tools = [{ type: "web_search_20250305", name: "web_search" }];
+  // Two jobs, two models. The web lookup only reads fields off pages: Haiku.
+  // The legal classification decides the verdict: Sonnet. Haiku 4.5 did both
+  // before. Both models think by default and thinking counts toward
+  // max_tokens, so the caps leave room for it. Effort is explicit because the
+  // defaults differ per model.
+  // Basic search on purpose: later versions filter results by running code
+  // first, which adds rounds to a lookup that has to finish within a timeout.
+  var body = useWebSearch
+    ? { model: "claude-haiku-5-5", max_tokens: maxTokens || 4000, output_config: { effort: "medium" }, messages,
+        tools: [{ type: "web_search_20250305", name: "web_search" }] }
+    // fallbacks: cybersecurity law can trip a safety classifier by mistake;
+    // the API then retries on another model. Haiku has no such fallback.
+    : { model: "claude-sonnet-5-6", max_tokens: maxTokens || 8000, output_config: { effort: "medium" }, messages,
+        fallbacks: "default" };
 
   // Combine user abort signal + optional timeout into one AbortController
   var localCtrl = new AbortController();
@@ -3280,13 +3292,21 @@ async function callClaude(messages, useWebSearch, maxTokens, signal, timeoutMs) 
       body: JSON.stringify(body),
       signal: localCtrl.signal,
     };
+    if (body.fallbacks) opts.headers["anthropic-beta"] = "server-side-fallback-2026-07-01";
     var res = await fetch("https://api.anthropic.com/v1/messages", opts);
     if (res.status === 429) throw new Error("RATE_LIMIT");
     if (res.status === 401) throw new Error("AUTH_ERROR");
     if (!res.ok) throw new Error("HTTP_" + res.status);
     var d = await res.json();
     if (d.error) throw new Error(d.error.message || "API error");
+    if (d.stop_reason === "refusal") throw new Error("REFUSAL");
+    if (d.stop_reason === "max_tokens") throw new Error("TRUNCATED");
     return (d.content || []).map(function(b) { return b.type === "text" ? b.text : ""; }).join("").trim();
+  } catch(e) {
+    // Our own timeout also surfaces as AbortError. The caller takes that for
+    // "the user cancelled" and stops silently, leaving the spinner running.
+    if (e.name === "AbortError" && !(signal && signal.aborted)) throw new Error("TIMEOUT");
+    throw e;
   } finally {
     if (timer) clearTimeout(timer);
   }
@@ -3307,9 +3327,9 @@ async function fetchCompanyData(companyName, loc, lang, signal) {
     ? "\nEINDEUTIGKEIT: Wenn der eingegebene Firmenname mehrdeutig ist (mehrere deutsche Firmen mit ähnlichem Namen, Abkürzung, Tippfehler) oder du dir bei der eindeutigen Zuordnung nicht sicher bist, gib statt der Einzelfirma nur `candidates: [{name, city, hint}]` mit bis zu 5 möglichen Firmen zurück (name = vollständiger Firmenname wie im Handelsregister, city = Sitzort, hint = kurze Beschreibung z.B. Rechtsform / Branche / HR-Nummer). Setze in diesem Fall die anderen Felder (gegenstand, nace_code, ...) auf null. Beispiel: Eingabe „Bosch“ → candidates:[{name:\"Robert Bosch GmbH\",city:\"Stuttgart\",hint:\"Konzernmutter, Kraftfahrzeugtechnik\"},{name:\"Bosch Rexroth AG\",city:\"Lohr am Main\",hint:\"Antriebs- und Steuerungstechnik\"}].\nWenn die Firma eindeutig identifizierbar ist, `candidates` leer lassen ([]).\n"
     : "\nUNIQUENESS: If the input company name is ambiguous (multiple German companies with similar names, abbreviation, typo) or you're unsure about a unique match, return `candidates: [{name, city, hint}]` with up to 5 possibilities instead of a single company (name = full legal name from Handelsregister, city = registered office, hint = short description e.g. legal form / sector / HR number). In that case set the other fields (gegenstand, nace_code, ...) to null. Example: input \"Bosch\" → candidates:[{name:\"Robert Bosch GmbH\",city:\"Stuttgart\",hint:\"parent, automotive\"},{name:\"Bosch Rexroth AG\",city:\"Lohr am Main\",hint:\"drive and control tech\"}].\nWhen the company is unambiguously identifiable, leave `candidates` empty ([]).\n";
   var prompt = de
-    ? ('Suche auf northdata.de nach "' + ndQuery + '" (URL-Muster: ' + ndUrl + ') sowie auf handelsregister.de und der offiziellen Unternehmenswebsite.' + ambiguityRule + naceRule + '\nExtrahiere: gegenstand, nace_code (oder null), nace_found, nace_source, nace_evidence, rechtsform, ort, northdata_url, hr_nummer, amtsgericht, products (max. 12 Produkte), candidates (leer oder Liste bei Mehrdeutigkeit).\nAntworte NUR als JSON: ' + exJson)
-    : ('Search northdata.de for "' + ndQuery + '" (URL pattern: ' + ndUrl + ') as well as handelsregister.de and the official company website.' + ambiguityRule + naceRule + '\nExtract: gegenstand, nace_code (or null), nace_found, nace_source, nace_evidence, rechtsform, ort, northdata_url, hr_nummer, amtsgericht, products (max. 12), candidates (empty or list on ambiguity).\nReply ONLY as JSON: ' + exJson);
-  var txt = await callClaude([{ role: "user", content: prompt }], true, 1100, signal, 40000);
+    ? ('Heutiges Datum: ' + new Date().toISOString().slice(0, 10) + '. Suche auf northdata.de nach "' + ndQuery + '" (URL-Muster: ' + ndUrl + ') sowie auf handelsregister.de und der offiziellen Unternehmenswebsite.' + ambiguityRule + naceRule + '\nExtrahiere: gegenstand, nace_code (oder null), nace_found, nace_source, nace_evidence, rechtsform, ort, northdata_url, hr_nummer, amtsgericht, products (max. 12 Produkte), candidates (leer oder Liste bei Mehrdeutigkeit).\nAntworte NUR als JSON: ' + exJson)
+    : ('Today\'s date: ' + new Date().toISOString().slice(0, 10) + '. Search northdata.de for "' + ndQuery + '" (URL pattern: ' + ndUrl + ') as well as handelsregister.de and the official company website.' + ambiguityRule + naceRule + '\nExtract: gegenstand, nace_code (or null), nace_found, nace_source, nace_evidence, rechtsform, ort, northdata_url, hr_nummer, amtsgericht, products (max. 12), candidates (empty or list on ambiguity).\nReply ONLY as JSON: ' + exJson);
+  var txt = await callClaude([{ role: "user", content: prompt }], true, 4000, signal, 60000);
   var parsed = parseJson(txt);
   // Ambiguous case — Claude returned candidates instead of a unique match.
   // Hand the list to the UI so the user picks; do NOT throw.
@@ -3459,7 +3479,7 @@ async function analyzeWZ(company, products, compData, lang, signal) {
   var prodStr = products || (compData && compData.products) || "-";
   // Static block — identical across all calls in the same language, so it is
   // marked cache_control: ephemeral. After the first call writes the cache,
-  // subsequent calls within 5 min pay only ~10 % of the input cost on this
+  // subsequent calls within 5 min pay only ~5 % of the input cost on this
   // prefix. Uses the full WZ list (relevantWzLabels(null)) so the prefix is
   // stable regardless of the per-call NACE hint.
   var fullWzList = relevantWzLabels(null);
@@ -3481,7 +3501,7 @@ async function analyzeWZ(company, products, compData, lang, signal) {
     { type: "text", text: staticPrefix, cache_control: { type: "ephemeral" } },
     { type: "text", text: variableSuffix }
   ];
-  var txt    = await callClaude([{ role: "user", content: msgContent }], false, 2500, signal, 30000);
+  var txt    = await callClaude([{ role: "user", content: msgContent }], false, 8000, signal, 90000);
   var parsed = parseJson(txt);
   // Normalize alternative_wz: API may return objects instead of strings
   if (Array.isArray(parsed.alternative_wz)) {
@@ -4499,7 +4519,7 @@ async function checkApiStatus() {
         "anthropic-version":"2023-06-01",
         "anthropic-dangerous-direct-browser-access":"true"
       },
-      body: JSON.stringify({ model: "claude-haiku-4-5", max_tokens: 10, messages: [{ role: "user", content: "Hi" }] })
+      body: JSON.stringify({ model: "claude-haiku-5-5", max_tokens: 10, thinking: { type: "disabled" }, messages: [{ role: "user", content: "Hi" }] })
     });
     return res.status !== 401 && res.status !== 403;
   } catch(e) { return false; }
