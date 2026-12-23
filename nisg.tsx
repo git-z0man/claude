@@ -5,7 +5,8 @@ function MI({ name, size, color, fill, weight }) {
 }
 
 const NISG_LAW      = "https://www.ris.bka.gv.at/eli/bgbl/I/2025";
-const NIS_MELDE     = "https://www.nis.gv.at";
+// nis.gv.at redirects here since the Bundesamt für Cybersicherheit took over.
+const NIS_MELDE     = "https://www.bundesamt-cybersicherheit.gv.at/303/registrierung.html";
 const NIS_RICHTLINIE= "https://www.nis.gv.at/nis-2-richtlinie.html";
 const WKO_NIS       = "https://www.wko.at/it-sicherheit/nis2-uebersicht";
 const STATISTIK_AT  = "https://www.statistik.at/en/about-us/surveys/enterprises/oenace";
@@ -392,8 +393,20 @@ function parseJson(txt) {
 
 // ── Anthropic client (same shape as bsig.tsx) ────────────────────────────────
 async function callClaude(messages, useWebSearch, maxTokens, signal, timeoutMs) {
-  var body = { model: "claude-haiku-4-5", max_tokens: maxTokens || 800, messages };
-  if (useWebSearch) body.tools = [{ type: "web_search_20250305", name: "web_search" }];
+  // Two jobs, two models. The web lookup only reads fields off pages: Haiku.
+  // The legal classification decides the verdict: Sonnet. Haiku 4.5 did both
+  // before. Both models think by default and thinking counts toward
+  // max_tokens, so the caps leave room for it. Effort is explicit because the
+  // defaults differ per model.
+  // Basic search on purpose: later versions filter results by running code
+  // first, which adds rounds to a lookup that has to finish within a timeout.
+  var body = useWebSearch
+    ? { model: "claude-haiku-5-5", max_tokens: maxTokens || 4000, output_config: { effort: "medium" }, messages,
+        tools: [{ type: "web_search_20250305", name: "web_search" }] }
+    // fallbacks: cybersecurity law can trip a safety classifier by mistake;
+    // the API then retries on another model. Haiku has no such fallback.
+    : { model: "claude-sonnet-5-6", max_tokens: maxTokens || 8000, output_config: { effort: "medium" }, messages,
+        fallbacks: "default" };
 
   var localCtrl = new AbortController();
   var timer = null;
@@ -415,13 +428,21 @@ async function callClaude(messages, useWebSearch, maxTokens, signal, timeoutMs) 
       body: JSON.stringify(body),
       signal: localCtrl.signal,
     };
+    if (body.fallbacks) opts.headers["anthropic-beta"] = "server-side-fallback-2026-07-01";
     var res = await fetch("https://api.anthropic.com/v1/messages", opts);
     if (res.status === 429) throw new Error("RATE_LIMIT");
     if (res.status === 401) throw new Error("AUTH_ERROR");
     if (!res.ok) throw new Error("HTTP_" + res.status);
     var d = await res.json();
     if (d.error) throw new Error(d.error.message || "API error");
+    if (d.stop_reason === "refusal") throw new Error("REFUSAL");
+    if (d.stop_reason === "max_tokens") throw new Error("TRUNCATED");
     return (d.content || []).map(function(b) { return b.type === "text" ? b.text : ""; }).join("").trim();
+  } catch(e) {
+    // Our own timeout also surfaces as AbortError. The caller takes that for
+    // "the user cancelled" and stops silently, leaving the spinner running.
+    if (e.name === "AbortError" && !(signal && signal.aborted)) throw new Error("TIMEOUT");
+    throw e;
   } finally {
     if (timer) clearTimeout(timer);
   }
@@ -479,9 +500,9 @@ async function fetchCompanyData(companyName, loc, lang, signal) {
     ? "\nEINDEUTIGKEIT: Wenn der eingegebene Firmenname mehrdeutig ist (mehrere österreichische Firmen mit ähnlichem Namen, Abkürzung, Tippfehler) oder du dir bei der eindeutigen Zuordnung nicht sicher bist, gib statt der Einzelfirma nur `candidates: [{name, city, hint}]` mit bis zu 5 möglichen Firmen zurück (name = vollständiger Firmenname wie im Firmenbuch, city = Sitzort, hint = kurze Beschreibung z.B. Rechtsform / Branche / Firmenbuch-Nummer). Setze in diesem Fall die anderen Felder (gegenstand, onace_code, ...) auf null. Beispiel: Eingabe „Bosch“ → candidates:[{name:\"Robert Bosch AG\",city:\"Hallein\",hint:\"Verpackungstechnik-Fertigung\"},{name:\"Bosch Rexroth GmbH\",city:\"Pasching\",hint:\"Antriebs- und Steuerungstechnik\"}].\nWenn die Firma eindeutig identifizierbar ist, `candidates` leer lassen ([]).\n"
     : "\nUNIQUENESS: If the input company name is ambiguous (multiple Austrian companies with similar names, abbreviation, typo) or you're unsure about a unique match, return `candidates: [{name, city, hint}]` with up to 5 possibilities instead of a single company (name = full legal name from Firmenbuch, city = registered office, hint = short description e.g. legal form / sector / Firmenbuch number). In that case set the other fields (gegenstand, onace_code, ...) to null. Example: input \"Bosch\" → candidates:[{name:\"Robert Bosch AG\",city:\"Hallein\",hint:\"packaging-machinery plant\"},{name:\"Bosch Rexroth GmbH\",city:\"Pasching\",hint:\"drive and control tech\"}].\nWhen the company is unambiguously identifiable, leave `candidates` empty ([]).\n";
   var prompt = de
-    ? ('Suche auf firmenabc.at nach "' + query + '" (URL-Muster: ' + faUrl + '). Wenn kein ÖNACE-Code auffindbar ist, ergänzend auf northdata.de bzw. northdata.at, JustizOnline-Firmenbuch und der offiziellen Unternehmenswebsite suchen. Firmenabc.at zeigt den ÖNACE-Branchencode explizit an.\nZUSÄTZLICH: Prüfe auf ' + VDMA_AT_MEMBERS_URL + ', ob "' + (companyName || "") + '" als VDMA Österreich-Mitglied gelistet ist.' + vdmaHint + ambiguityRule + '\nExtrahiere: gegenstand, onace_code (im Format NN.NN oder NN.NN-NN — ohne Sektionsbuchstabe), onace_label, onace_found, rechtsform, ort, firmenabc_url, firmenbuch_nummer (Format „FN 12345 a"), firmenbuch_gericht (z.B. „Handelsgericht Wien"), mitarbeiter_geschaetzt (Zahl oder null), umsatz_geschaetzt (Jahresumsatz in Mio. Euro oder null), products (max. 12 Produkte/Tätigkeiten), vdma_at_member (true/false/null wenn unklar), vdma_at_member_reason (kurzer Beleg oder null), candidates (leer oder Liste bei Mehrdeutigkeit).\nAntworte NUR als JSON: ' + exJson)
-    : ('Search firmenabc.at for "' + query + '" (URL pattern: ' + faUrl + '). If no ÖNACE code is found, additionally search northdata.de/northdata.at, the JustizOnline Firmenbuch and the official company website. firmenabc.at explicitly displays the ÖNACE Branchencode.\nADDITIONALLY: Check ' + VDMA_AT_MEMBERS_URL + ' to see if "' + (companyName || "") + '" is listed as a VDMA Österreich member.' + vdmaHint + ambiguityRule + '\nExtract: gegenstand, onace_code (format NN.NN or NN.NN-NN — without section letter), onace_label, onace_found, rechtsform, ort, firmenabc_url, firmenbuch_nummer (format "FN 12345 a"), firmenbuch_gericht (e.g. "Handelsgericht Wien"), mitarbeiter_geschaetzt (number or null), umsatz_geschaetzt (annual turnover in € million or null), products (max. 12), vdma_at_member (true/false/null if unclear), vdma_at_member_reason (short evidence or null), candidates (empty or list on ambiguity).\nReply ONLY as JSON: ' + exJson);
-  var txt = await callClaude([{ role: "user", content: prompt }], true, 1200, signal, 40000);
+    ? ('Heutiges Datum: ' + new Date().toISOString().slice(0, 10) + '. Suche auf firmenabc.at nach "' + query + '" (URL-Muster: ' + faUrl + '). Wenn kein ÖNACE-Code auffindbar ist, ergänzend auf northdata.de bzw. northdata.at, JustizOnline-Firmenbuch und der offiziellen Unternehmenswebsite suchen. Firmenabc.at zeigt den ÖNACE-Branchencode explizit an.\nZUSÄTZLICH: Prüfe auf ' + VDMA_AT_MEMBERS_URL + ', ob "' + (companyName || "") + '" als VDMA Österreich-Mitglied gelistet ist.' + vdmaHint + ambiguityRule + '\nExtrahiere: gegenstand, onace_code (im Format NN.NN oder NN.NN-NN — ohne Sektionsbuchstabe), onace_label, onace_found, rechtsform, ort, firmenabc_url, firmenbuch_nummer (Format „FN 12345 a"), firmenbuch_gericht (z.B. „Handelsgericht Wien"), mitarbeiter_geschaetzt (Zahl oder null), umsatz_geschaetzt (Jahresumsatz in Mio. Euro oder null), products (max. 12 Produkte/Tätigkeiten), vdma_at_member (true/false/null wenn unklar), vdma_at_member_reason (kurzer Beleg oder null), candidates (leer oder Liste bei Mehrdeutigkeit).\nAntworte NUR als JSON: ' + exJson)
+    : ('Today\'s date: ' + new Date().toISOString().slice(0, 10) + '. Search firmenabc.at for "' + query + '" (URL pattern: ' + faUrl + '). If no ÖNACE code is found, additionally search northdata.de/northdata.at, the JustizOnline Firmenbuch and the official company website. firmenabc.at explicitly displays the ÖNACE Branchencode.\nADDITIONALLY: Check ' + VDMA_AT_MEMBERS_URL + ' to see if "' + (companyName || "") + '" is listed as a VDMA Österreich member.' + vdmaHint + ambiguityRule + '\nExtract: gegenstand, onace_code (format NN.NN or NN.NN-NN — without section letter), onace_label, onace_found, rechtsform, ort, firmenabc_url, firmenbuch_nummer (format "FN 12345 a"), firmenbuch_gericht (e.g. "Handelsgericht Wien"), mitarbeiter_geschaetzt (number or null), umsatz_geschaetzt (annual turnover in € million or null), products (max. 12), vdma_at_member (true/false/null if unclear), vdma_at_member_reason (short evidence or null), candidates (empty or list on ambiguity).\nReply ONLY as JSON: ' + exJson);
+  var txt = await callClaude([{ role: "user", content: prompt }], true, 4000, signal, 60000);
   var parsed = parseJson(txt);
   // Ambiguous case — Claude returned candidates instead of unique company
   // data. Do NOT throw; hand the list back so the UI can render a picker.
@@ -543,8 +564,8 @@ async function analyzeSector(company, products, compData, lang, signal) {
   // Static prefix: NISG legal framing + sectors + rules — cached across calls
   // in the same language via cache_control: ephemeral.
   var staticPrefix = de
-    ? ("Experte NISG 2026 (BGBl 23.12.2025, in Kraft ab 1.10.2026) + EU-Richtlinie 2022/2555 (NIS-2) + EU-Empfehlung 2003/361 + ÖNACE 2025.\n\nAnlage 1 (wesentliche Einrichtungen):\n" + NISG_SECTORS_A1.map(function(s) { return s.key + " " + s.name + " — " + s.hint; }).join("\n") + "\n\nAnlage 2 (wichtige Einrichtungen):\n" + NISG_SECTORS_A2.map(function(s) { return s.key + " " + s.name + " — " + s.hint; }).join("\n") + sizeRule + exceptionsRule + confRule + unclassRule + "\nWICHTIG: reasoning max. 2 Saetze. entity_type: \"wesentlich\" | \"wichtig\" | \"keine\". sector_annex: \"1\" | \"2\" | null. Antworte NUR mit gueltigem JSON ohne Zeilenumbrueche in Strings.\nAntworte NUR als JSON nach diesem Schema: " + exJson)
-    : ("Expert NISG 2026 (Austrian NIS-2 transposition; published 23 Dec 2025 in BGBl, in force 1 Oct 2026) + EU Directive 2022/2555 + EU Recommendation 2003/361 + ÖNACE 2025.\n\nAnnex 1 (essential entities):\n" + NISG_SECTORS_A1.map(function(s) { return s.key + " " + s.name + " — " + s.hint; }).join("\n") + "\n\nAnnex 2 (important entities):\n" + NISG_SECTORS_A2.map(function(s) { return s.key + " " + s.name + " — " + s.hint; }).join("\n") + sizeRule + exceptionsRule + confRule + unclassRule + "\nIMPORTANT: reasoning max. 2 sentences. entity_type: \"essential\" | \"important\" | \"none\". sector_annex: \"1\" | \"2\" | null. Reply ONLY with valid JSON, no line breaks in string values.\nReply ONLY as JSON matching this schema: " + exJson);
+    ? ("Experte NISG 2026 (BGBl 23.12.2025, in Kraft seit 1.10.2026) + EU-Richtlinie 2022/2555 (NIS-2) + EU-Empfehlung 2003/361 + ÖNACE 2025.\n\nAnlage 1 (wesentliche Einrichtungen):\n" + NISG_SECTORS_A1.map(function(s) { return s.key + " " + s.name + " — " + s.hint; }).join("\n") + "\n\nAnlage 2 (wichtige Einrichtungen):\n" + NISG_SECTORS_A2.map(function(s) { return s.key + " " + s.name + " — " + s.hint; }).join("\n") + sizeRule + exceptionsRule + confRule + unclassRule + "\nWICHTIG: reasoning max. 2 Saetze. entity_type: \"wesentlich\" | \"wichtig\" | \"keine\". sector_annex: \"1\" | \"2\" | null. Antworte NUR mit gueltigem JSON ohne Zeilenumbrueche in Strings.\nAntworte NUR als JSON nach diesem Schema: " + exJson)
+    : ("Expert NISG 2026 (Austrian NIS-2 transposition; published 23 Dec 2025 in BGBl, in force since 1 Oct 2026) + EU Directive 2022/2555 + EU Recommendation 2003/361 + ÖNACE 2025.\n\nAnnex 1 (essential entities):\n" + NISG_SECTORS_A1.map(function(s) { return s.key + " " + s.name + " — " + s.hint; }).join("\n") + "\n\nAnnex 2 (important entities):\n" + NISG_SECTORS_A2.map(function(s) { return s.key + " " + s.name + " — " + s.hint; }).join("\n") + sizeRule + exceptionsRule + confRule + unclassRule + "\nIMPORTANT: reasoning max. 2 sentences. entity_type: \"essential\" | \"important\" | \"none\". sector_annex: \"1\" | \"2\" | null. Reply ONLY with valid JSON, no line breaks in string values.\nReply ONLY as JSON matching this schema: " + exJson);
 
   var variableSuffix = de
     ? ("Bestimme NISG-Zuordnung fuer: " + company + "\nProdukte/Taetigkeiten: " + prodStr + contextParts.join(""))
@@ -554,7 +575,7 @@ async function analyzeSector(company, products, compData, lang, signal) {
     { type: "text", text: staticPrefix, cache_control: { type: "ephemeral" } },
     { type: "text", text: variableSuffix }
   ];
-  var txt = await callClaude([{ role: "user", content: msgContent }], false, 2500, signal, 30000);
+  var txt = await callClaude([{ role: "user", content: msgContent }], false, 8000, signal, 90000);
   var parsed = parseJson(txt);
 
   // Normalize matched_sectors: may be objects
@@ -594,7 +615,7 @@ function mk(l) {
   var de = l === "de";
   return {
     title:    de ? "NISG 2026 Scope Checker" : "NISG 2026 Scope Checker",
-    subtitle: de ? "Österreich · in Kraft ab 1. Oktober 2026" : "Austria · in force from 1 October 2026",
+    subtitle: de ? "Österreich · in Kraft seit 1. Oktober 2026" : "Austria · in force since 1 October 2026",
     forLine:  de ? "Für IT-Sicherheitsverantwortliche österreichischer Unternehmen" : "For IT security officers in Austrian companies",
     modeL:    de ? "Kennen Sie Ihre ÖNACE-Nummer(n)?" : "Do you know your ÖNACE code(s)?",
     modeYes:  de ? "Ja — ÖNACE direkt eingeben (ohne KI)" : "Yes — enter ÖNACE code(s) directly (no AI)",
@@ -670,9 +691,9 @@ function mk(l) {
     unclassB:    de ? "Die KI konnte anhand der vorliegenden Angaben keinen NISG-Sektor zuordnen. Bitte konkrete Tätigkeiten oder Produkte im Feld „Produkte / Tätigkeiten“ ergänzen und Analyse erneut starten." : "The AI could not assign a NISG sector based on the available information. Please add concrete activities or products in the \"Products / activities\" field and re-run the analysis.",
     exceptionTitle: de ? "Size-Cap-Ausnahme greift" : "Size-cap exception applies",
     exceptionNote:  de ? "Diese Einrichtung fällt unabhängig von ihrer Größe in den Anwendungsbereich." : "This entity is in scope regardless of size.",
-    registerTitle:  de ? "Registrierung bei der NIS-Meldestelle" : "Registration with the NIS reporting body",
-    registerBody:   de ? "Betroffene Einrichtungen müssen sich bei der österreichischen NIS-Meldestelle registrieren. Bitte prüfen Sie interne Zuständigkeiten und Fristen — Details unter nis.gv.at." : "Affected entities must register with the Austrian NIS reporting body. Please check internal responsibilities and deadlines — details at nis.gv.at.",
-    registerCta:    de ? "Zur NIS-Meldestelle (nis.gv.at)" : "Go to NIS reporting body (nis.gv.at)",
+    registerTitle:  de ? "Registrierung beim Bundesamt für Cybersicherheit" : "Registration with the Bundesamt für Cybersicherheit",
+    registerBody:   de ? "Betroffene Einrichtungen müssen sich nach § 29 NISG 2026 über „NIS2 Services“ im Unternehmensserviceportal (USP) registrieren. Die Erstregistrierung ist laut Bundesamt bis spätestens 4. Jänner 2027 möglich. Wer die Kriterien erst später erfüllt, hat dafür drei Monate Zeit." : "Affected entities must register under section 29 NISG 2026 via \"NIS2 Services\" in the Austrian business service portal (USP). According to the Bundesamt, initial registration must be completed by 4 January 2027 at the latest. Entities that meet the criteria only later have three months to register.",
+    registerCta:    de ? "Zur Registrierung (bundesamt-cybersicherheit.gv.at)" : "Go to registration (bundesamt-cybersicherheit.gv.at)",
     aiSectorNoteTitle: de ? "KI-generierte NISG-Klassifikation" : "AI-generated NISG classification",
     aiSectorNote:      de ? "Diese Zuordnung wurde durch KI-Analyse ermittelt und sollte intern rechtlich bestätigt werden." : "This classification was determined by AI analysis and should be internally verified from a legal perspective.",
     vdmaMemberBadge:   de ? "VDMA Österreich-Mitglied" : "VDMA Österreich member",
@@ -695,7 +716,7 @@ function mk(l) {
     errPhase2:    de ? "Sektor-Klassifikation fehlgeschlagen. Bitte erneut versuchen." : "Sector classification failed. Please try again.",
     reset:        de ? "Neue Prüfung" : "New check",
     empty:        de ? "Bitte mindestens Firmennamen oder Tätigkeiten angeben." : "Please provide at least a company name or activities.",
-    disclaimer:   de ? "Erstorientierung — ersetzt keine Rechts- oder Fachberatung. Rechtsstand: NISG 2026 (BGBl 23. Dezember 2025, in Kraft ab 1. Oktober 2026) · ÖNACE 2025." : "For initial orientation only — does not replace legal or specialist advice. Legal status: NISG 2026 (Federal Law Gazette 23 December 2025, in force from 1 October 2026) · ÖNACE 2025.",
+    disclaimer:   de ? "Erstorientierung — ersetzt keine Rechts- oder Fachberatung. Rechtsstand: NISG 2026 (BGBl 23. Dezember 2025, in Kraft seit 1. Oktober 2026) · ÖNACE 2025." : "For initial orientation only — does not replace legal or specialist advice. Legal status: NISG 2026 (Federal Law Gazette 23 December 2025, in force since 1 October 2026) · ÖNACE 2025.",
     resources:    de ? "Weiterführende Quellen" : "Further resources",
     resNisMelde:  de ? "NIS-Meldestelle (offizielle Anlaufstelle)"  : "NIS reporting body (official contact point)",
     resNisRl:     de ? "NIS-2-Richtlinie — Überblick"                : "NIS-2 directive — overview",
@@ -759,7 +780,7 @@ async function checkApiStatus() {
         "anthropic-version":"2023-06-01",
         "anthropic-dangerous-direct-browser-access":"true"
       },
-      body: JSON.stringify({ model: "claude-haiku-4-5", max_tokens: 10, messages: [{ role: "user", content: "Hi" }] })
+      body: JSON.stringify({ model: "claude-haiku-5-5", max_tokens: 10, thinking: { type: "disabled" }, messages: [{ role: "user", content: "Hi" }] })
     });
     return res.status !== 401 && res.status !== 403;
   } catch(e) { return false; }

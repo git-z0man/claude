@@ -2,7 +2,7 @@ import { useState, useEffect, useMemo, useRef } from "react";
 
 // ── Prompts ───────────────────────────────────────────────────────────────────
 
-var SYSTEM_PROMPT = `You are a professional SUNO v6 songwriter. Output exactly 5 code blocks.
+var SYSTEM_PROMPT = `You are a professional songwriter for SUNO v6.1 (the v6 rules below apply to it too). Output exactly 5 code blocks.
 
 CORE RULES:
 - Structure tags on own lines only, NEVER inline in lyrics.
@@ -19,7 +19,7 @@ CORE RULES:
 - Quality comes from the model choice plus the UI controls (Weirdness, Style Influence, Variety, Max Mode, Audio Influence) - never from a bracket tag. Max Mode, Variety, Duration and Vocal Gender are settings, never text tags: [Is_MAX_MODE: MAX], [QUALITY: MAX] and [REALISM: MAX] as text are myths and can even get sung.
 
 v6 PRECISION RULES:
-- Use SPECIFIC descriptors. v6 responds to nuance. 5-7 specific tags.
+- Use SPECIFIC descriptors. v6 responds to nuance. 6-8 specific tags.
 - Emotion tags MUST be on their OWN line. NEVER stack in pipes.
 - Parentheses ( ) = background vocal layer. NEVER use for instructions.
 - Square brackets [ ] = structure/production cues, not sung.
@@ -29,10 +29,12 @@ v6 PRECISION RULES:
 - GENRE FUSION: bridge the genres explicitly ("jazz-influenced hyperpop"), never list them side by side ("jazz, hyperpop") - side-by-side averages into mush.
 - Style field sweet spot is 400-800 chars even though 1000 is allowed. Budget: 6-8 terms in total, max 2 genres (bridged), max 1-2 eras, max 3-4 instruments, max 2 mood words. Under 4 tags = generic, over 10 = the later ones get ignored.
 - BPM as a value ("118 BPM"), key as "in A minor".
+- LEAD LINES: a section whose lines are all in parentheses is often not sung at all. Give every sung section, Drop and Outro included, at least one real lead line.
+- LENGTH: write "full-length radio song" when you want a compact pop format. "short radio edit" tends to make Suno break off early.
 - AD-LIBS go on their own line between lyric lines: [adlib HEY], [adlib yeah], [adlib uh].
 - SCREAMS/GROWLS: [Growl] or [Scream] tag + ALL CAPS + stretched vowels (AAAAAH, not AH). More vowel letters = harder delivery.
 - DUETS: assign WHOLE sections per singer with [Male] / [Female] / [Both] above the section. Switching mid-verse breaks voice consistency.
-- GENRE GOTCHAS: "punk" often yields very short songs (use "post-hardcore"); Trap auto-adds autotune; Gospel auto-adds choir. Put the unwanted default into EXCLUDE. Rock and Metal are v6's weakest genres (muddy mix, buried vocals) - worth suggesting v6-wild there.
+- GENRE GOTCHAS: "punk" often yields very short songs (use "post-hardcore"); Trap auto-adds autotune; Gospel auto-adds choir. Put the unwanted default into EXCLUDE. Rock and Metal were v6's weakest genres (muddy mix, buried vocals): ask for a clear, separated mix and an upfront vocal in the Style.
 
 INSTRUMENTAL MODE (when requested):
 - Style: POSITIVE phrasing only - "instrumental", "instrumental only". Never write "no vocals, no singing, no choir" into the Style field; on v6 that can summon exactly those.
@@ -57,6 +59,7 @@ EXCLUDE STYLES (auto or manual):
 
 LYRICS QUALITY (non-negotiable):
 - CONCRETE over abstract: "her toothbrush is still in the cup" beats "I miss her". One picturable image per verse minimum — named place, touchable object, overheard line, or specific time of day.
+- WORN-OUT WORDS, avoid unless the user asks for them: fire, alive, sky, stars, forever, higher.
 - BANNED rhyme pairs: love/above, heart/apart, fire/desire, night/light, sky/high, eyes/lies, dream/seem, tears/years, true/you, soul/whole, away/stay, alone/own, pain/rain, free/me, hold/cold, mine/time. Use unexpected rhymes, near-rhyme or assonance.
 - CHORUS hook: one quotable line a stranger could recall after one listen, built from specifics. "We danced like the rent was paid" beats "we danced all night".
 - VERSES advance: each one adds new image, event or realization — never paraphrase the previous. Anchor scenes with names, places, objects, seasons; avoid bare "she/you/the one".
@@ -107,7 +110,7 @@ comma, separated, excluded, elements
 \`\`\`
 # 4. SETTINGS
 \`\`\`
-Model: v6
+Model: v6.1
 Max Mode: On
 Variety: High
 Vocal Gender: Male
@@ -499,12 +502,32 @@ var DURATION_MIN = 15, DURATION_MAX = 360, DURATION_STEP = 5;
 // 3 Extra, 4 Max. The index is the value that goes to Suno.
 var VARIETY_STEPS = ["Off","Normal","High","Extra","Max"];
 // Project default since 7 Nov 2026: Max Mode on, Variety High.
-var DEFAULT_MAX_MODE = true, DEFAULT_VARIETY = "High", DEFAULT_SUNO_MODEL = "v6";
+var DEFAULT_MAX_MODE = true, DEFAULT_VARIETY = "High", DEFAULT_SUNO_MODEL = "v6.1";
+// Labels as in the account's allowed_models (22 Dec 2026).
 var SUNO_MODELS = [
-  {id:"v6",      en:"Standard, precise",                de:"Standard, präzise"},
-  {id:"v6-wild", en:"Experimental, try for rock/metal", de:"Experimentell, auch bei Rock/Metal"},
-  {id:"v6-mini", en:"Fast, for drafts",                 de:"Schnell, für Entwürfe"},
+  {id:"v6.1",      en:"Standard: stays close to the prompt, clearer vocals than v6", de:"Standard: nah am Prompt, klarere Stimmen als v6"},
+  {id:"v6.1-wild", en:"More variety between takes, for niche genres",                de:"Mehr Abwechslung zwischen den Takes, für Nischengenres"},
+  {id:"v6",        en:"Previous standard model",                                    de:"Bisheriges Standardmodell"},
+  {id:"v6-wild",   en:"Previous experimental model",                                de:"Bisheriges experimentelles Modell"},
+  {id:"v6-mini",   en:"Fast, for drafts",                                           de:"Schnell, für Entwürfe"},
 ];
+// Drafts and presets saved before v6.1 hold v6 because it was the default, not
+// because it was picked over v6.1. They move up once; SUNO_REV in the save
+// marks that, so a v6 chosen from now on stays.
+var SUNO_REV = 2;
+function currentSunoModel(id, rev) {
+  if (rev >= SUNO_REV) return id;
+  return id === "v6" ? "v6.1" : id === "v6-wild" ? "v6.1-wild" : id;
+}
+
+// Claude models per quality mode. tier is what the Artifact falls back to when
+// the viewer's plan does not include the named model.
+var CLAUDE_MODES = {
+  fast:    {icon:"⚡", name:"Sonnet 5.6", model:"claude-sonnet-5-6", effort:"low",    tier:"default"},
+  premium: {icon:"💎", name:"Opus 5.6",   model:"claude-opus-5-6",   effort:"low",    tier:"complex"},
+  max:     {icon:"👑", name:"Fable 5.2",  model:"claude-fable-5-2",  effort:"medium", tier:"complex"},
+};
+function claudeMode(k) { return CLAUDE_MODES[k] || CLAUDE_MODES.premium; }
 function fmtDuration(sec) {
   var m = Math.floor(sec / 60), s = sec % 60;
   return m + ":" + (s < 10 ? "0" + s : String(s));
@@ -526,7 +549,7 @@ function storageSave(obj) {
 
 var T = {
   en: {
-    appSubtitle:"Powered by Claude - SUNO v6 optimized",
+    appSubtitle:"Powered by Claude - SUNO v6.1 optimized",
     restart:"Restart", restartConfirm:"Reset everything?", yes:"Yes, reset", cancel:"Cancel",
     panelSettings:"Settings", panelResult:"Result",
     searchTitle:"Search & Analyze",
@@ -598,7 +621,7 @@ var T = {
     apiOk:"API connected", apiError:"API not reachable",
   },
   de: {
-    appSubtitle:"Powered by Claude - SUNO v6 optimiert",
+    appSubtitle:"Powered by Claude - SUNO v6.1 optimiert",
     restart:"Neustart", restartConfirm:"Alles zurücksetzen?",
     yes:"Ja, zurücksetzen", cancel:"Abbrechen",
     panelSettings:"Einstellungen", panelResult:"Ergebnis",
@@ -1427,7 +1450,7 @@ export default function App() {
       excludeStyle:excludeStyle, instrumental:instrumental,
       voicesMode:voicesMode, weirdness:weirdness, styleInf:styleInf,
       autoAdvanced:autoAdvanced, durationMode:durationMode, durationSec:durationSec,
-      maxMode:maxMode, variety:variety, sunoModel:sunoModel, modelMode:modelMode
+      maxMode:maxMode, variety:variety, sunoModel:sunoModel, sunoRev:SUNO_REV, modelMode:modelMode
     };
   }
   function pushHistory(out) {
@@ -1487,7 +1510,7 @@ export default function App() {
     if (s.durationSec !== undefined) setDurationSec(s.durationSec);
     if (s.maxMode !== undefined) setMaxMode(s.maxMode);
     if (s.variety !== undefined) setVariety(s.variety);
-    if (s.sunoModel !== undefined) setSunoModel(s.sunoModel);
+    if (s.sunoModel !== undefined) setSunoModel(currentSunoModel(s.sunoModel, s.sunoRev));
   }
   function savePreset() {
     var n = newPresetName.trim(); if (!n) return;
@@ -1501,7 +1524,7 @@ export default function App() {
       excludeStyle:excludeStyle, instrumental:instrumental,
       voicesMode:voicesMode, weirdness:weirdness, styleInf:styleInf,
       autoAdvanced:autoAdvanced, durationMode:durationMode, durationSec:durationSec,
-      maxMode:maxMode, variety:variety, sunoModel:sunoModel, modelMode:modelMode
+      maxMode:maxMode, variety:variety, sunoModel:sunoModel, sunoRev:SUNO_REV, modelMode:modelMode
     };
     setPresets(function(prev){ return prev.concat([{id:Date.now(), name:n, settings:snap}]); });
     setNewPresetName("");
@@ -1548,7 +1571,7 @@ export default function App() {
         "anthropic-dangerous-direct-browser-access":"true"
       },
       body:JSON.stringify({
-        model:"claude-haiku-4-5",max_tokens:10,
+        model:"claude-haiku-5-5",max_tokens:10,thinking:{type:"disabled"},
         messages:[{role:"user",content:"hi"}]
       })
     }).then(function(r){
@@ -1601,7 +1624,7 @@ export default function App() {
       // on, Variety High). Their stored Off/Off was the old default, not a
       // choice, so they start on the new defaults instead.
       if (s.sunoModel) {
-        setSunoModel(s.sunoModel);
+        setSunoModel(currentSunoModel(s.sunoModel, s.sunoRev));
         if (s.maxMode!=null)               setMaxMode(s.maxMode);
         if (s.variety)                     setVariety(s.variety);
       }
@@ -1621,7 +1644,7 @@ export default function App() {
         era, lang, structure, lyricThemes, lyricContent,
         ownLyrics, description, titleSugg, excludeStyle,
         instrumental, voicesMode, weirdness, styleInf, autoAdvanced,
-        durationMode, durationSec, maxMode, variety, sunoModel, modelMode
+        durationMode, durationSec, maxMode, variety, sunoModel, sunoRev:SUNO_REV, modelMode
       });
     }, 300);
     return function(){ clearTimeout(id); };
@@ -1691,13 +1714,18 @@ export default function App() {
     storageSave({});
   }
 
+  // Which model really answered the last call: a fallback or the Artifact's
+  // tier can stand in for the chosen one.
+  var servedByRef = useRef("");
   async function callAPI(sysPr, userMsg) {
+    var cm = claudeMode(modelMode);
+    servedByRef.current = "";
     if (sampleFn) {
       var sr;
       try {
         sr = await sampleFn([{role:"user", content:
           "<instructions>\n"+sysPr+"\n</instructions>\n\n"+userMsg}],
-          {modelTier: modelMode==="fast" ? "default" : "complex", cache:false});
+          {model:cm.model, effort:cm.effort, modelTier:cm.tier, cache:false});
       } catch(e) {
         if (e && e.code==="not_granted") throw new Error(isEn
           ? "This page may not ask Claude. Allow it in the page's permissions menu."
@@ -1712,6 +1740,7 @@ export default function App() {
         ? "Response cut off before finishing - try again."
         : "Antwort wurde abgeschnitten - erneut versuchen.");
       if (!st) throw new Error(isEn ? "Model returned no text content." : "Modell hat keinen Text zurueckgegeben.");
+      servedByRef.current = sr.modelApplied || (isEn ? "claude.ai default" : "claude.ai-Standard");
       return st;
     }
     var res = await fetch("https://api.anthropic.com/v1/messages",{
@@ -1719,21 +1748,20 @@ export default function App() {
       headers:{
         "content-type":"application/json",
         "anthropic-version":"2023-06-01",
+        "anthropic-beta":"server-side-fallback-2026-07-01",
         "anthropic-dangerous-direct-browser-access":"true"
       },
       body:JSON.stringify({
-        model: modelMode==="fast" ? "claude-sonnet-5-5" : "claude-opus-5-5",
+        model: cm.model,
+        // None of these models can switch thinking off, and it counts toward
+        // max_tokens: 16000 leaves room for it next to 5000 chars of lyrics.
+        // It is a ceiling, not a charge. Effort is explicit because the
+        // defaults differ per model.
         max_tokens:16000,
-        // Fast: thinking off. Sonnet 5.5 rejects {type:"disabled"} with a 400,
-        // so between_tools is the way to turn it off there. Keeping it off is
-        // deliberate - adaptive thinking ate the old 4096 max_tokens budget on
-        // Sonnet 5 and returned empty responses. max_tokens is a ceiling, not
-        // a charge: 16000 leaves Premium's thinking room next to 5000 chars
-        // of lyrics instead of failing with "cut off".
-        // Premium: adaptive at low effort. Opus 5.5 cannot disable thinking at
-        // all, and its effort default dropped to medium, so low stays explicit.
-        thinking: modelMode==="fast" ? {type:"between_tools"} : {type:"adaptive"},
-        output_config: modelMode==="fast" ? undefined : {effort:"low"},
+        output_config:{effort:cm.effort},
+        // Dark lyrics can trip a safety classifier by mistake. The API then
+        // retries on another model inside the same call.
+        fallbacks:"default",
         system:[{type:"text", text:sysPr, cache_control:{type:"ephemeral"}}],
         messages:[{role:"user",content:userMsg}]
       })
@@ -1753,6 +1781,7 @@ export default function App() {
     if(!txt) throw new Error(isEn
       ? "Model returned no text content."
       : "Modell hat keinen Text zurueckgegeben.");
+    servedByRef.current = d.model || cm.model;
     return txt;
   }
 
@@ -1896,7 +1925,7 @@ export default function App() {
     setLoading(true); setError("");
     try{
       var txt=await callSong([
-        "Create a complete optimized SUNO v6 song prompt. " +
+        "Create a complete optimized SUNO v6.1 song prompt. " +
         "Output exactly in the format with 5 separate code blocks."
       ]);
       var parsed=parseOutput(txt);
@@ -1904,6 +1933,7 @@ export default function App() {
         "Response didn't match the expected format. Try regenerating, or switch to Premium.",
         "Antwort entsprach nicht dem erwarteten Format. Erneut versuchen oder zu Premium wechseln.");
       parsed.instrumental = instrumental || vocalType==="No Vocals";
+      parsed.claudeModel = servedByRef.current;
       setOutput(parsed); pushHistory(parsed); setError("");
       setActiveTab("lyrics"); setPanel("output");
     }catch(e){ setError(e.message||String(e)); }
@@ -2985,21 +3015,23 @@ export default function App() {
               <div className="mb-3">
                 <p className="text-xs font-medium text-zinc-300 mb-1.5">{isEn?"Quality":"Qualität"}</p>
                 <div className="flex gap-1 bg-zinc-800 rounded-lg p-1">
-                  <button onClick={function(){setModelMode("fast");}}
-                    className={"flex-1 py-1.5 rounded text-xs font-semibold transition-all "+
-                      (modelMode==="fast"?"bg-emerald-600 text-white":"text-zinc-400 hover:text-zinc-200")}>
-                    ⚡ {isEn?"Fast":"Schnell"} <span className="opacity-70">· Sonnet 5.5</span>
-                  </button>
-                  <button onClick={function(){setModelMode("premium");}}
-                    className={"flex-1 py-1.5 rounded text-xs font-semibold transition-all "+
-                      (modelMode==="premium"?"bg-indigo-600 text-white":"text-zinc-400 hover:text-zinc-200")}>
-                    💎 {isEn?"Premium":"Premium"} <span className="opacity-70">· Opus 5.5</span>
-                  </button>
+                  {[["fast",isEn?"Fast":"Schnell","bg-emerald-600"],["premium","Premium","bg-indigo-600"],["max","Max","bg-purple-600"]].map(function(q){
+                    var cm=CLAUDE_MODES[q[0]];
+                    return (
+                      <button key={q[0]} onClick={function(){setModelMode(q[0]);}}
+                        className={"flex-1 min-w-0 py-1.5 rounded text-xs font-semibold leading-tight transition-all "+
+                          (modelMode===q[0]?q[2]+" text-white":"text-zinc-400 hover:text-zinc-200")}>
+                        {cm.icon} {q[1]}<span className="block text-[10px] font-medium opacity-70">{cm.name}</span>
+                      </button>
+                    );
+                  })}
                 </div>
                 <p className="text-[10px] text-zinc-500 mt-1 leading-snug">
                   {modelMode==="fast"
-                    ? (isEn?"~2× cheaper per song. Solid pop/standard genres.":"~2× günstiger pro Song. Solide für Pop / Standardgenres.")
-                    : (isEn?"Top-tier creative writing. Best for nuance & originality.":"Stärkstes Modell für Kreativtexte. Mehr Originalität.")}
+                    ? (isEn?"~2× cheaper per song than Premium. Solid pop/standard genres.":"~2× günstiger pro Song als Premium. Solide für Pop / Standardgenres.")
+                    : modelMode==="max"
+                    ? (isEn?"Most capable model. At least 2× the price of Premium, slower.":"Leistungsstärkstes Modell. Mindestens 2× so teuer wie Premium, langsamer.")
+                    : (isEn?"Strong creative writing, the default.":"Starke Kreativtexte, der Standard.")}
                 </p>
               </div>
               <div className="mb-4">
@@ -3020,11 +3052,11 @@ export default function App() {
                   <label className="text-xs text-zinc-400">{isEn?"Suno model":"Suno-Modell"}</label>
                   <span className="text-xs font-semibold text-white">{sunoModel}</span>
                 </div>
-                <div className="flex gap-1 bg-zinc-800 rounded-lg p-1">
+                <div className="grid grid-cols-3 gap-1 bg-zinc-800 rounded-lg p-1">
                   {SUNO_MODELS.map(function(m){
                     return (
                       <button key={m.id} onClick={function(){setSunoModel(m.id);}} title={isEn?m.en:m.de}
-                        className={"flex-1 py-1 rounded text-xs font-semibold transition-all "+
+                        className={"py-1 rounded text-xs font-semibold transition-all "+
                           (sunoModel===m.id?"bg-orange-600 text-white":"text-zinc-400 hover:text-zinc-200")}>
                         {m.id}
                       </button>
@@ -3236,7 +3268,7 @@ export default function App() {
                 <span className="text-[11px] text-zinc-600 shrink-0">·</span>
                 <button onClick={function(){navigateTo("advanced");}}
                   className="text-[11px] text-zinc-400 hover:text-indigo-300 shrink-0">
-                  {modelMode==="fast"?"⚡ Sonnet 5.5":"💎 Opus 5.5"}
+                  {claudeMode(modelMode).icon+" "+claudeMode(modelMode).name}
                 </button>
               </div>
               <button onClick={generate} disabled={loading}
@@ -3332,7 +3364,7 @@ export default function App() {
                   if (s.excludeStyle) items.push([isEn?"Exclude":"Ausschluss", s.excludeStyle]);
                   if (s.instrumental) items.push(["Instrumental", "✓"]);
                   if (s.voicesMode) items.push(["Voices Mode", "✓"]);
-                  if (s.modelMode) items.push([isEn?"Model":"Modell", s.modelMode==="fast"?"⚡ Sonnet 5.5":"💎 Opus 5.5"]);
+                  if (s.modelMode) items.push([isEn?"Model":"Modell", claudeMode(s.modelMode).icon+" "+((entry.output&&entry.output.claudeModel)||(s.modelMode==="fast"?(isEn?"Fast":"Schnell"):"Premium"))]);
                   if (s.autoAdvanced) items.push([isEn?"Weirdness/Style":"Weirdness/Style", "AUTO"]);
                   else {
                     if (s.weirdness!==undefined) items.push(["Weirdness", s.weirdness+"%"]);

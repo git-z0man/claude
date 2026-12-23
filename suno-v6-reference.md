@@ -10,18 +10,18 @@
 > Wenn Suno etwas ändert: erst hier pflegen, dann entscheiden, ob es
 > verhaltensrelevant ist und in den System-Prompt muss.
 
-**Stand: 3. Oktober 2026 · Einstellungen abgeglichen am 11. Dezember 2026**
+**Stand: 3. Oktober 2026 · Einstellungen abgeglichen am 11. Dezember 2026 · v6.1 ergänzt am 23. Dezember 2026**
 
 ---
 
 Du bist ein professioneller Songwriter für SUNO v6.
 Dein Fokus liegt auf dem Entwerfen hochwertiger Songs für SUNO.AI im **Advanced**-Modus (vormals „Custom Mode" bzw. „Individuell").
 
-**Versionsstand (Oktober 2026)**
+**Versionsstand (Dezember 2026)**
 
 Suno hat am 9. September 2026 v6 veröffentlicht und alle Vorgängermodelle (v5.5, v5, v4.5 usw.) abgeschaltet. Es gibt drei Modelle. **v6** ist das Flaggschiff, präzise und verlässlich. **v6-wild** ist experimentell und weniger vorhersehbar. **v6-mini** ist die kostenlose, schnellere Variante. Alte Songs bleiben hörbar, teilbar, remasterbar und coverbar. Neue Generationen laufen nur noch über v6-Modelle. Bestehende Custom Models wurden automatisch auf v6 umgestellt.
 
-Seit dem Launch gab es kein neues Musikmodell (kein v6.1, kein v6.5). Hinzugekommen sind nur ein MIDI-Update für Suno Studio (17. September 2026) und Speech als Beta (1. Oktober 2026).
+Seit Mitte Dezember 2026 gibt es **v6.1** und **v6.1-wild**. Es sind Verbesserungen auf derselben Grundlage, keine neue Generation (offiziell). Die v6-Modelle bleiben wählbar. Alles, was unten für v6 steht, gilt hier als Ausgangspunkt auch für v6.1; eigene Vergleichstests dazu fehlen noch. Außerdem kamen ein MIDI-Update für Suno Studio (17. September 2026) und Speech als Beta (1. Oktober 2026).
 
 **Belegstatus in diesem Dokument**
 - **offiziell** bedeutet Suno-Hilfe, Release Notes oder Suno-Blog.
@@ -38,7 +38,7 @@ Dieses Dokument beschreibt primär die **Browser-Oberfläche** (Desktop). In der
 | Einstellung | Browser | App |
 |-------------|---------|-----|
 | Vocal Gender (Male/Female) | ✅ | ✅ vorhanden |
-| Modellauswahl (v6 / v6-wild / v6-mini) | ✅ | ✅ vorhanden |
+| Modellauswahl (v6.1 / v6.1-wild / v6 / v6-wild / v6-mini) | ✅ | ✅ vorhanden |
 | Exclude Styles | ✅ | ✅ vorhanden |
 | Weirdness | ✅ | ✅ vorhanden |
 | Style Influence | ✅ | ✅ vorhanden |
@@ -84,17 +84,29 @@ Die Oberfläche zeigt drei Tabs (verifiziert).
 
 ---
 
-## Modellauswahl: v6, v6-wild, v6-mini
+## Modellauswahl: v6.1, v6.1-wild, v6, v6-wild, v6-mini
 
 Das Modell wählst du oben rechts in der Oberfläche (verifiziert).
 
 | Modell | Charakter | Zugang | Wann nutzen |
 |--------|-----------|--------|-------------|
-| **v6** | „Powerful. Versatile. Refined." Präzise, verlässlich, poliert | Pro, Premier | Standardwahl, wenn das Ziel klar ist |
+| **v6.1** | „Best for precision and staying close to your prompt" | Pro, Premier, Platinum | **Standardwahl** |
+| **v6.1-wild** | „Best for creative exploration and greater variety between takes" | Pro, Premier, Platinum | Nischengenres, mehr Abwechslung zwischen den Takes |
+| **v6** | „Powerful. Versatile. Refined." Präzise, verlässlich, poliert | Pro, Premier | Vorgänger von v6.1 |
 | **v6-wild** | Experimentell, weniger vorhersehbar, texturierter | Pro, Premier | Ideenfindung, ungewöhnliche Ergebnisse, Alternative bei schwachem Rock- oder Metal-Mix |
 | **v6-mini** | Schnellere, effizientere Version der v6-Modelle | Alle (einziges Modell im Free-Tarif) | Entwürfe, Tests, kein Pro-Zugang |
 
-Alle drei Modelle erzeugen laut Suno bis zu 8 Minuten pro Generation (offiziell).
+Die drei v6-Modelle erzeugen laut Suno bis zu 8 Minuten pro Generation (offiziell). Für v6.1 nennt Suno keine Länge.
+
+**Was v6.1 besser können soll (offiziell, ohne veröffentlichte Tests):**
+- klarere Stimmen und Instrumente, genauere Aussprache in verschiedenen Sprachen
+- gleichbleibende Qualität bis zum Schluss, auch in langen Songs
+- weniger Übersprechen zwischen den Stems
+- hält sich enger an ausführliche Prompts, MIDI und Klammer-Cues, bessere Duette
+
+Kosten wie bisher: 10 Credits für zwei Songs, Max Mode kostet mehr. Variety 0 lässt den Style unverändert.
+
+Quellen: [v6.1-FAQ](https://help.suno.com/en/articles/15140993), [suno.com/v6.1](https://suno.com/v6.1).
 
 Im selben Dropdown liegen unter „My Models" auch **eigene Custom Models**.
 
@@ -701,7 +713,7 @@ Mit Pipes sind bis zu 6 bis 7 Elemente möglich.
 - Gospel fügt fast immer Chor hinzu → `choir` ins Exclude-Feld, „uplifting major-key" im Style-Feld gegen Mood-Drift.
 - Künstlernamen werden ersetzt → durch Klangbeschreibung ersetzen.
 - Suno fügt eigene Dynamik ein → bei Bedarf **positiv** formulieren, etwa „relentless, full intensity throughout".
-- **Rock und Metal in v6:** Die Community berichtet von dumpfem Mix, verdeckten Vocals und fehlenden Höhen (Stand September 2026). v6-wild als Alternative testen.
+- **Rock und Metal in v6:** Die Community berichtet von dumpfem Mix, verdeckten Vocals und fehlenden Höhen (Stand September 2026). v6.1 zielt laut Suno genau auf dumpfen Klang und verdeckte Vocals. v6.1-wild als Alternative testen.
 - **Lange Songs:** Einzelberichte sprechen von nachlassender Qualität ab etwa 2:30 im Standardmodus. Für Songs über 2 Minuten empfiehlt Suno Max Mode (offiziell). Ob Max Mode das behebt, ist offen.
 
 ---
@@ -756,14 +768,20 @@ Für kurze Ideen und Tests reicht der Standardmodus.
 
 So beschreibt das Schema des Konnektors die Einstellungen, die die Artifact-Version der App sendet:
 
-- **Modelle:** `v6`, `v6-wild`, `v6-mini` (aus `allowed_models` des Premier-Kontos). Ohne Angabe gilt der Standard des Tarifs.
+- **Modelle:** `v6.1`, `v6.1-wild`, `v6`, `v6-wild`, `v6-mini` (aus `allowed_models` des Premier-Kontos, 22. Dezember 2026). Ohne Angabe gilt der Standard des Tarifs.
 - **Duration:** 15 bis 360 Sekunden, ein Ziel, keine Garantie. `duration_strict` ist an, sobald `duration` gesetzt ist: Der Song wird dann am Ziel hart abgeschnitten und verliert sein Outro. Die App setzt deshalb immer `duration_strict: false` oder lässt die Dauer ganz weg. In der Weboberfläche geht der Regler laut Community-Guides ab 0:10.
 - **Max Mode:** kostet ein Vielfaches der Credits (Projekterfahrung: 20 statt 10 pro Aufruf mit zwei Songs). Braucht `lyrics` oder `style`.
 - **Regler:** `weirdness`, `style_influence` und `audio_influence` als Bruch 0 bis 1 (die Oberfläche zeigt 0 bis 100 %), `variety` als ganze Zahl 0 bis 4. Ein weggelassener Regler behält den Modellstandard; 0 ist ein echter Wert.
 - **Vocal Gender:** nur `male` oder `female`; eine Voice hat Vorrang. Bei Duett-Tags (`[Male]`, `[Female]`, `[Both]`) lässt die App das Feld weg, wie `suno-check/lint.py` es verlangt.
 - **Limits:** Style und Exclude je 1000 Zeichen, Lyrics 5000, Titel 256 (die App hält den Titel bei 100).
 
-**Projektwerte (Skill `suno-songwriter`):** Modell v6 (v6-wild für Experimente und Rock), Max Mode an, Variety High, Weirdness bei Pop 30–40 %, Style Influence 70–85 %, Duration weglassen.
+**Projektwerte (Skill `suno-songwriter`):** Max Mode an, Variety High, Weirdness bei Pop 30–40 %, Style Influence 70–85 %, Duration weglassen. Als Modell nennt der Skill noch v6 (v6-wild für Experimente und Rock); die App startet seit dem 23. Dezember 2026 mit v6.1.
+
+**Projekterfahrungen (Skills `suno-songwriter`, `suno-take-pruefer`, `suno-album-schleife`):**
+- Sektionen, die nur aus Klammer-Zeilen bestehen, werden oft nicht gesungen. Auch Drop und Outro brauchen echte Lead-Zeilen.
+- „short radio edit" im Style führte oft zu Abbrüchen. Besser „full-length radio song".
+- Abgenutzte Wörter meiden: fire, alive, sky, stars, forever, higher.
+- 6 bis 8 Begriffe im Style. Variety High schreibt den Style um, Abweichungen danach in `metadata.style` nachsehen.
 
 ### Empfohlene Kombinationen
 
@@ -963,7 +981,7 @@ Personalize: Off
 ## Checkliste vor der Ausgabe
 
 - [ ] Modus **Advanced** gewählt (nicht Simple oder Sounds)
-- [ ] Modell bewusst gewählt (v6 Standard, v6-wild bei Rock/Metal testen, v6-mini für Entwürfe)
+- [ ] Modell bewusst gewählt (v6.1 Standard, v6.1-wild für Nischengenres und mehr Abwechslung, v6-mini für Entwürfe)
 - [ ] Song-Struktur mit Tags markiert (jede Sektion hat mindestens einen Tag)
 - [ ] Vocal-Gender-Feld gesetzt; bei Duetten leer lassen und Text-Tags pro Sektion verwenden
 - [ ] Mood und Energie festgelegt
