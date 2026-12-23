@@ -134,7 +134,8 @@ STYLE INFLUENCE: 70-85 when the genre and sound are clear, 55-65 only when the i
 
 var CREATIVE_PROMPT = `You are a creative music director. Return ONLY valid JSON, no text, no backticks.
 {"genres":[],"moods":[],"energy":"Medium","tempoTerm":"","bpmMin":0,"bpmMax":0,"vocalType":"","vocalTone":"","dynamics":[],"key":"","era":"","lang":"","lyricThemes":[],"lyricContent":"","structure":[],"artists":[],"weirdness":0,"styleInfluence":0,"description":""}
-genres:1-3. moods:2-3. energy:Low/Medium/High. lang: infer from language.
+genres:1-3. moods:2-3. energy:Low/Medium/High. 
+lang: the language the LYRICS should be sung in, as its English name (e.g. "Spanish"), ONLY if the instruction asks for one. Otherwise "". The language the instruction is written in does not count.
 lyricContent:2-3 sentence story. structure:fitting array.
 description:1 sentence.
 WEIRDNESS: Pop/commercial 30-40, balanced ~50 (the normal default, not to be avoided), Indie 50-65, experimental 65-80; above ~80 it turns chaotic.
@@ -252,6 +253,27 @@ var ERAS = ["1950s","1960s","1970s","1980s","1990s","2000s","2010s","2020s"];
 var LANGUAGES = [
   "English","German","French","Spanish","Italian","Japanese","Portuguese","Korean"
 ];
+// Other spellings of the same languages, as Claude may return them.
+var LANG_ALIASES = {
+  en:"English", englisch:"English", de:"German", deutsch:"German",
+  fr:"French", "französisch":"French", es:"Spanish", spanisch:"Spanish",
+  it:"Italian", italienisch:"Italian", ja:"Japanese", japanisch:"Japanese",
+  pt:"Portuguese", portugiesisch:"Portuguese", ko:"Korean", koreanisch:"Korean"
+};
+function normLang(v) {
+  var k = String(v||"").trim().toLowerCase();
+  return LANGUAGES.find(function(l){ return l.toLowerCase()===k; }) || LANG_ALIASES[k] || String(v||"").trim();
+}
+// Up to Dec 2026 "Free idea" could store "Deutsch" or "de". The picker does not
+// know those and showed English, so English is what the user believed was set.
+function storedLang(v) {
+  return LANG_ALIASES[String(v).trim().toLowerCase()] ? "English" : v;
+}
+// A <select> silently shows its first option for a value it does not list.
+// Listing the value keeps what is shown and what is sent the same.
+function withCurrent(list, v) {
+  return !v || list.indexOf(v)!==-1 ? list : list.concat([v]);
+}
 var THEMES_EN = [
   "Love","Loss","Anger","Joy","Longing","Hope",
   "Loneliness","Departure","Nostalgia","Freedom","Pain","Euphoria"
@@ -1496,7 +1518,7 @@ export default function App() {
     if (s.songKey !== undefined) setSongKey(s.songKey);
     if (s.prodFx) setProdFx(s.prodFx);
     if (s.era !== undefined) setEra(s.era);
-    if (s.lang) setLang(s.lang);
+    if (s.lang) setLang(storedLang(s.lang));
     if (s.structure) setStructure(s.structure);
     if (s.lyricThemes) setLyricThemes(s.lyricThemes);
     if (s.lyricContent !== undefined) setLyricContent(s.lyricContent);
@@ -1605,7 +1627,7 @@ export default function App() {
       if (s.songKey)                       setSongKey(s.songKey);
       if (s.prodFx&&s.prodFx.length)       setProdFx(s.prodFx);
       if (s.era)                           setEra(s.era);
-      if (s.lang)                          setLang(s.lang);
+      if (s.lang)                          setLang(storedLang(s.lang));
       if (s.structure&&s.structure.length) setStructure(s.structure);
       if (s.lyricThemes&&s.lyricThemes.length) setLyricThemes(s.lyricThemes);
       if (s.lyricContent)                  setLyricContent(s.lyricContent);
@@ -1802,7 +1824,7 @@ export default function App() {
     if(j.dynamics&&j.dynamics.length) setDynamics(j.dynamics);
     if(j.key)                       setSongKey(j.key);
     if(j.era)                       setEra(j.era);
-    if(j.lang)                      setLang(j.lang);
+    if(j.lang)                      setLang(normLang(j.lang));
     if(j.lyricThemes&&j.lyricThemes.length) setLyricThemes(j.lyricThemes);
     if(j.lyricContent)              setLyricContent(j.lyricContent);
     if(j.structure&&j.structure.length) setStructure(j.structure);
@@ -2141,7 +2163,7 @@ export default function App() {
         str("songKey", setSongKey);
         arr("prodFx", setProdFx);
         str("era", setEra);
-        str("lang", setLang, "English");
+        str("lang", function(v){ setLang(storedLang(v)); }, "English");
         arr("structure", setStructure);
         arr("lyricThemes", setLyricThemes);
         str("lyricContent", setLyricContent);
@@ -2873,7 +2895,7 @@ export default function App() {
               <select value={era} onChange={function(e){setEra(e.target.value);}}
                 className="w-full bg-zinc-800 border border-zinc-700 rounded px-2 py-1.5 text-xs text-zinc-200 focus:outline-none focus:border-indigo-500">
                 <option value="">{t.modern}</option>
-                {ERAS.map(function(er){return <option key={er} value={er}>{er}</option>;})}
+                {withCurrent(ERAS, era).map(function(er){return <option key={er} value={er}>{er}</option>;})}
               </select>
             </Section>
 
@@ -3263,7 +3285,7 @@ export default function App() {
                 </span>
                 <select value={lang} onChange={function(e){setLang(e.target.value);}}
                   className="bg-zinc-800 border border-zinc-700 rounded px-1.5 py-0.5 text-[11px] font-medium text-zinc-200 focus:outline-none focus:border-indigo-500">
-                  {LANGUAGES.map(function(ln){return <option key={ln} value={ln}>{ln}</option>;})}
+                  {withCurrent(LANGUAGES, lang).map(function(ln){return <option key={ln} value={ln}>{ln}</option>;})}
                 </select>
                 <span className="text-[11px] text-zinc-600 shrink-0">·</span>
                 <button onClick={function(){navigateTo("advanced");}}
