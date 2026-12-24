@@ -16,6 +16,14 @@ STRUCTURE = re.compile(r"^\[(intro|verse|pre-chorus|chorus|post-chorus|hook|brid
 PLACEBO = re.compile(r"\[[^\]]*:\s*\d+\s*%\]|\[(is_)?max_mode|\[quality", re.I)
 NEGATION = re.compile(r"\b(no|without|not|non|avoid)\s+\w+", re.I)
 CLICHES = ["fire", "alive", "sky", "stars", "forever", "higher"]
+# Kamen bis Dezember 2026 in fast jedem Song vor.
+STOCK = {
+    "Uhrzeit": re.compile(r"\b(quarter|half) (past|to)\b|\b\w+ a\.?m\b|\bo'clock\b|\b\w+ in the morning\b|"
+                          r"\b(viertel|halb|kurz) (vor|nach|\w+)\b|\b\w+ uhr\b", re.I),
+    "Kleidungsstück": re.compile(r"\b(jacket|coat|scarf|jumper|sweater|dress|shirt|denim|jeans|hoodie|boots|heels|shoes|sandals|"
+                                 r"clothes|jacke|mantel|schal|hemd|kleid|schuhe|pulli)\b", re.I),
+    "Telefon/Mailbox": re.compile(r"\b(voicemail|missed calls?|mailbox|phone|handy)\b", re.I),
+}
 
 
 def lint(p):
@@ -64,6 +72,10 @@ def lint(p):
         hits = [c for c in CLICHES if re.search(rf"\b{c}\b", low)]
         if hits:
             warn.append("Klischee-Wörter: " + ", ".join(hits))
+        sung = re.sub(r"\[[^\]]*\]", "", lyrics)
+        stock = [f"{k} („{m.group(0)}“)" for k, r in STOCK.items() if (m := r.search(sung))]
+        if stock:
+            warn.append("Abgenutzte Requisiten: " + ", ".join(stock) + ". Nur lassen, wenn sie zum Auftrag gehören")
         duet = re.search(r"\[(male|female|both)\]", lyrics, re.I)
         if duet and p.get("vocal_gender"):
             err.append("Duett-Tags gesetzt: vocal_gender muss leer bleiben")

@@ -781,6 +781,7 @@ So beschreibt das Schema des Konnektors die Einstellungen, die die Artifact-Vers
 - Sektionen, die nur aus Klammer-Zeilen bestehen, werden oft nicht gesungen. Auch Drop und Outro brauchen echte Lead-Zeilen.
 - „short radio edit" im Style führte oft zu Abbrüchen. Besser „full-length radio song".
 - Abgenutzte Wörter meiden: fire, alive, sky, stars, forever, higher.
+- Abgenutzte Requisiten meiden: In elf geprüften Songs (14. bis 24. Dezember 2026) kam in allen elf ein Kleidungsstück vor und in acht eine Uhrzeit. Ursache waren die Beispiele im Prompt der App. Beispielzeilen gehören deshalb nicht in den Prompt, das Modell übernimmt sie. Die App gibt seitdem jedem neuen Song einen zufälligen Erzählwinkel mit und nennt die letzten fünf Texte als Tabu.
 - 6 bis 8 Begriffe im Style. Variety High schreibt den Style um, Abweichungen danach in `metadata.style` nachsehen.
 
 ### Empfohlene Kombinationen

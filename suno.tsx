@@ -58,11 +58,14 @@ EXCLUDE STYLES (auto or manual):
 - HARD LIMIT 1000 chars. Stay well under it: 1-5 exclusions is what Suno processes cleanly.
 
 LYRICS QUALITY (non-negotiable):
-- CONCRETE over abstract: "her toothbrush is still in the cup" beats "I miss her". One picturable image per verse minimum — named place, touchable object, overheard line, or specific time of day.
+- CONCRETE over abstract: at least one picturable image per verse, and one that only THIS song could have. Draw it from the story, setting and genre in the input, not from a stock of props.
+- STOCK PROPS, off limits unless the input names them: clock times and "a.m." lines, clothes that are worn, lent or left behind (jacket, coat, scarf, dress, shoes), keys, voicemails and missed calls, coat checks, taxis, numbered platforms or doors, kettles, cups and glasses. They have been in nearly every song so far. Do not swap one for a near twin either (a hat for a scarf, a date for a clock time).
 - WORN-OUT WORDS, avoid unless the user asks for them: fire, alive, sky, stars, forever, higher.
 - BANNED rhyme pairs: love/above, heart/apart, fire/desire, night/light, sky/high, eyes/lies, dream/seem, tears/years, true/you, soul/whole, away/stay, alone/own, pain/rain, free/me, hold/cold, mine/time. Use unexpected rhymes, near-rhyme or assonance.
-- CHORUS hook: one quotable line a stranger could recall after one listen, built from specifics. "We danced like the rent was paid" beats "we danced all night".
-- VERSES advance: each one adds new image, event or realization — never paraphrase the previous. Anchor scenes with names, places, objects, seasons; avoid bare "she/you/the one".
+- CHORUS hook: one quotable line a stranger could recall after one listen, in words that belong to this song and would not fit the next one.
+- VERSES advance: each one adds new image, event or realization — never paraphrase the previous. Vary what carries the scene: an action, a thing said, a sensation, a place, a turn in the story.
+- LYRIC ANGLE: when the input gives one, it decides how the song is told. Given content, themes and structure stay as they are.
+- RECENT LYRICS: when the input lists some, the new song must not share their images, objects, places, opening or hook wording.
 
 STYLE FORMAT:
 genre: ...
@@ -540,6 +543,35 @@ var SUNO_REV = 2;
 function currentSunoModel(id, rev) {
   if (rev >= SUNO_REV) return id;
   return id === "v6" ? "v6.1" : id === "v6-wild" ? "v6.1-wild" : id;
+}
+
+// How a song is told, never what it is about. Every request starts from zero,
+// so without a push from outside the model takes the same way in each time.
+var LYRIC_ANGLES = [
+  "direct address: one person talks the other into something, in short, confident lines",
+  "one single moment in slow motion, hardly any backstory",
+  "call and answer: two sides that tease or contradict each other",
+  "the body tells it: breath, pulse, heat, weight, sound",
+  "'we' instead of 'I': the whole room or a group of friends sings",
+  "a dare or a promise that is raised in every section",
+  "one metaphor, simple enough to get at once, carried through the whole song",
+  "very few words, chant-like, rhythm before story",
+  "a wink: a narrator who claims to be fine and clearly is not",
+  "the turning point: everything before the chorus leads up to one decision"
+];
+function pickAngle(last) {
+  var pool = LYRIC_ANGLES.filter(function(a){ return a !== last; });
+  return pool[Math.floor(Math.random() * pool.length)];
+}
+// The sung lines of the latest songs, without tags and repeats, kept short.
+function recentLyrics(history) {
+  return (history || []).slice(0, 5).map(function(e){
+    var seen = {};
+    var lines = String((e.output && e.output.lyrics) || "").replace(/\[[^\]]*\]/g, "").split("\n")
+      .map(function(l){ return l.trim(); })
+      .filter(function(l){ if (!l || l[0]==="(" || seen[l]) return false; seen[l] = true; return true; });
+    return lines.join(" / ").slice(0, 700);
+  }).filter(Boolean);
 }
 
 // Claude models per quality mode. tier is what the Artifact falls back to when
@@ -1923,6 +1955,16 @@ export default function App() {
     if(description)        p.push("Additional: "+description);
     return p;
   }
+  // For new lyrics only. Own lyrics are only fitted in, and an instrumental has
+  // none.
+  var lastAngleRef = useRef("");
+  function varietyParts() {
+    if (ownLyrics || instrumental || vocalType==="No Vocals") return [];
+    var angle = lastAngleRef.current = pickAngle(lastAngleRef.current);
+    var recent = recentLyrics(history);
+    return ["Lyric angle: "+angle].concat(recent.length
+      ? ["Recent lyrics (do NOT reuse anything from them):\n"+recent.map(function(r){ return "- "+r; }).join("\n")] : []);
+  }
   async function callSong(extra) {
     return await callAPI(SYSTEM_PROMPT, settingsParts().concat(extra).join("\n"));
   }
@@ -1946,10 +1988,10 @@ export default function App() {
   async function generate() {
     setLoading(true); setError("");
     try{
-      var txt=await callSong([
+      var txt=await callSong(varietyParts().concat([
         "Create a complete optimized SUNO v6.1 song prompt. " +
         "Output exactly in the format with 5 separate code blocks."
-      ]);
+      ]));
       var parsed=parseOutput(txt);
       assertComplete(parsed, ["lyrics","style","advanced","title","exclude"],
         "Response didn't match the expected format. Try regenerating, or switch to Premium.",
@@ -1965,10 +2007,10 @@ export default function App() {
     setLoadingLyrics(true); setError("");
     var ts=currentEntryTs;
     try{
-      var txt=await callSong([
+      var txt=await callSong(varietyParts().concat([
         "Generate ONLY # 1. LYRICS and # 5. TITLE. " +
         "Completely new lyrics. Do NOT output sections 2, 3 or 4."
-      ]);
+      ]));
       var p=parseOutput(txt);
       assertComplete(p, ["lyrics"],
         "Regeneration returned no usable lyrics. Try again.",
