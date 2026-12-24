@@ -93,7 +93,10 @@ claude.ai-Artifact. Dort braucht die App keinen API-Key und kein Copy-Paste:
   „An Suno senden“ schickt Lyrics, Style, Exclude Styles, Titel und den
   Einstellungen-Block (Modell, Max Mode, Variety, Vocal Gender, Duration,
   Weirdness, Style Influence) per `audio-create`, wartet mit `audio-wait` und
-  zeigt beide Takes mit Link. Eine gesetzte Duration geht immer mit
+  zeigt beide Takes mit Link. „Suno den Text schreiben lassen“ geht den
+  umgekehrten Weg: Suno bekommt nur eine Beschreibung (einfacher Modus, 10
+  Credits, zwei Songs), die App übernimmt Text und Style aus `audio-wait`, und
+  „Optimieren“ überarbeitet den Entwurf mit Claude. Eine gesetzte Duration geht immer mit
   `duration_strict: false` raus. Mit gewählter Voice geht zusätzlich
   Audio Influence mit (Regler im Suno-Bereich, Start 70 %). Stehen
   Duett-Tags (`[Male]`, `[Female]`, `[Both]`) in den Lyrics, bleibt

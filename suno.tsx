@@ -1118,7 +1118,23 @@ function toTake(c, fallbackId) {
     songUrl: safeHttps(c.song_url) || (/^[\w-]+$/.test(id || "") ? "https://suno.com/song/" + id : ""),
     audioUrl: safeHttps(c.audio_url),
     error: c.error ? String(c.error.message || c.error) : "",
+    // Suno swaps an artist name for genre tags and says so here.
+    warning: c.moderation_warning ? String(c.moderation_warning.message || c.moderation_warning) : "",
   };
+}
+function newSunoKey() {
+  // Guards against a double send of the same click reaching Suno twice.
+  return "songcreator-" + Date.now() + "-" + Math.random().toString(36).slice(2, 10);
+}
+// Both songs of one call carry the same lyrics, so the first text found counts.
+function draftFromWait(p) {
+  var clips = p && Array.isArray(p.clips) ? p.clips : (p ? [p] : []);
+  var c = clips.find(function(x){ return x && x.metadata && typeof x.metadata.lyrics === "string" && x.metadata.lyrics.trim(); });
+  return c ? {
+    lyrics: truncateLyrics(c.metadata.lyrics.trim()),
+    style: truncateStyle(typeof c.metadata.style === "string" ? c.metadata.style : ""),
+    title: truncateTitle(typeof c.title === "string" ? c.title : "")
+  } : null;
 }
 function takesFromWait(p, ids) {
   var clips = p && Array.isArray(p.clips) ? p.clips : (p ? [p] : []);
@@ -1246,8 +1262,7 @@ function SunoPanel({mcp, output, entryTs, isEn, voicesMode, onTakes}) {
     if (busy) return;
     var ts = entryTs;
     var body = Object.assign({}, payload, {
-      // Guards against a double send of the same click reaching Suno twice.
-      idempotency_key: "songcreator-" + Date.now() + "-" + Math.random().toString(36).slice(2, 10)
+      idempotency_key: newSunoKey()
     });
     var ids = [];
     setErr(""); setBusy("create");
@@ -1335,6 +1350,8 @@ function SunoPanel({mcp, output, entryTs, isEn, voicesMode, onTakes}) {
                     </span>
                   </div>
                   {tk.error && <p className="text-[11px] text-red-300 mb-1">{tk.error}</p>}
+                  {tk.warning && <p className="text-[11px] text-orange-300 mb-1">
+                    {isEn ? "Suno replaced an artist name with genre words: " : "Suno hat einen Künstlernamen durch Genre-Begriffe ersetzt: "}{tk.warning}</p>}
                   {tk.audioUrl && <audio controls preload="none" src={tk.audioUrl} className="w-full h-8 my-1"/>}
                   {tk.songUrl && (
                     <a href={tk.songUrl} target="_blank" rel="noopener noreferrer"
@@ -2003,6 +2020,80 @@ export default function App() {
     }catch(e){ setError(e.message||String(e)); }
     finally{ setLoading(false); }
   }
+  // Suno writes the first version. Only what the song is about and how it should
+  // sound goes along: no structure, no lyric rules of ours, no artist list. A
+  // name inside the typed idea stays; Suno replaces it and says so.
+  // Simple mode takes neither Max Mode nor Exclude.
+  function sunoDraftRequest() {
+    var idea = lyricContent.trim() || creativeP.trim();
+    if (!idea && !genres.length && !lyricThemes.length && !description.trim()) return null;
+    var bpm = bpmMin&&bpmMax ? bpmMin+"-"+bpmMax : (bpmMin||bpmMax);
+    var body = {
+      description: [
+        idea && "Song about: "+idea,
+        lyricThemes.length && "Themes: "+lyricThemes.join(", "),
+        genres.length && "Genre: "+genres.join(", "),
+        moods.length && "Mood: "+moods.join(", "),
+        "Energy: "+energy,
+        bpm && "Tempo: "+bpm+" BPM",
+        songKey && "Key: "+songKey,
+        era && "Era: "+era,
+        vocalType && "Vocals: "+[vocalTone, vocalType].filter(Boolean).join(" "),
+        description.trim(),
+        "Write and sing the lyrics in "+(lang||"English")+"."
+      ].filter(Boolean).join("\n").slice(0, 3000),
+      model: sunoModel,
+      idempotency_key: newSunoKey()
+    };
+    if (vocalType==="Male Vocal") body.vocal_gender = "male";
+    if (vocalType==="Female Vocal") body.vocal_gender = "female";
+    if (!autoAdvanced) body.controls = {weirdness: weirdness/100, style_influence: styleInf/100};
+    if (durationMode!=="auto") { body.duration = durationSec; body.duration_strict = false; }
+    return body;
+  }
+  // The settings block for sending the finished text later on.
+  function currentSettingsBlock() {
+    var g = vocalType==="Male Vocal" ? "Male" : vocalType==="Female Vocal" ? "Female" : "not set";
+    return ["Model: "+sunoModel, "Max Mode: "+(maxMode?"On":"Off"), "Variety: "+variety, "Vocal Gender: "+g,
+      "Duration: "+(durationMode==="auto" ? "Auto" : fmtDuration(durationSec))]
+      .concat(autoAdvanced ? [] : ["Weirdness: "+weirdness+"%", "Style Influence: "+styleInf+"%"]).join("\n");
+  }
+  var [drafting, setDrafting] = useState(false);
+  async function sunoDraft() {
+    if (drafting || !mcp) return;
+    var body = sunoDraftRequest();
+    if (!body) {
+      setError(isEn ? "Give Suno something to start from: a genre, a theme or an idea."
+                    : "Suno braucht einen Anhaltspunkt: ein Genre, ein Thema oder eine Idee.");
+      return;
+    }
+    setDrafting(true); setError("");
+    var ids = [];
+    try {
+      var res = await mcp.callTool(SUNO_SERVER, "audio-create", body, {cache: false});
+      ids = collectClipIds(res.payload);
+      if (!ids.length) throw {code: "no_ids"};
+      var draft = null, takes = [];
+      for (var i = 0; i < 6 && !draft; i++) {
+        var w = await mcp.callTool(SUNO_SERVER, "audio-wait", {ids: ids, until: takes.length && takes.every(takeSettled) ? "complete" : "playable"}, {cache: false});
+        takes = takesFromWait(w.payload, ids);
+        draft = draftFromWait(w.payload);
+        if (takes.every(function(k){ return k.status==="error"; })) break;
+      }
+      if (!draft) throw {code: "no_lyrics"};
+      var out = Object.assign(draft, {
+        exclude: cleanExclude(excludeStyle), advanced: currentSettingsBlock(), instrumental: false,
+        sunoLyrics: draft.lyrics, sunoTitle: draft.title, sunoTakes: takes
+      });
+      setOutput(out); pushHistory(out);
+      setActiveTab("lyrics"); setPanel("output");
+    } catch(e) {
+      setError(e && e.code==="no_lyrics"
+        ? (isEn ? "Suno made the songs, but the lyrics did not arrive. They are in your Suno library."
+                : "Suno hat die Songs erzeugt, der Text kam aber nicht an. Du findest sie in deiner Suno-Bibliothek.")
+        : sunoErrorText(e, isEn, ids.length > 0));
+    } finally { setDrafting(false); }
+  }
   async function regenLyrics() {
     setLoadingLyrics(true); setError("");
     var ts=currentEntryTs;
@@ -2054,7 +2145,11 @@ export default function App() {
     try{
       var txt=await callSong([
         "Lyrics to optimize:",(output&&output.lyrics)||"",
-        "Improve rhyme/flow/structure. Same theme. " +
+        // A Suno draft is improved, not replaced: its own voice is the point.
+        (output&&output.sunoLyrics
+          ? "Suno wrote this draft. Keep its story, hook, structure and tone. Sharpen generic lines, " +
+            "fix weak rhymes and replace stock props. Change no more than that needs. "
+          : "Improve rhyme/flow/structure. Same theme. ") +
         "Output ONLY # 1. LYRICS and # 5. TITLE."
       ]);
       var p=parseOutput(txt);
@@ -3345,6 +3440,18 @@ export default function App() {
                   </span>
                   :"🎵 "+t.generateBtn}
               </button>
+              {mcp&&!instrumental&&vocalType!=="No Vocals"&&!ownLyrics&&(
+                <button onClick={sunoDraft} disabled={drafting||loading}
+                  className={"w-full mt-2 py-2 rounded-lg font-semibold text-xs border transition-all "+
+                    (drafting||loading?"bg-zinc-800 border-zinc-700 text-zinc-500 cursor-not-allowed":"bg-zinc-900 border-orange-600 text-orange-300 hover:bg-zinc-800")}>
+                  {drafting
+                    ?<span className="flex items-center justify-center gap-2">
+                      <span className="w-3.5 h-3.5 border-2 border-zinc-600 border-t-orange-400 rounded-full animate-spin"/>
+                      {isEn?"Suno is writing, about a minute...":"Suno schreibt, etwa eine Minute..."}
+                    </span>
+                    :(isEn?"🎧 Let Suno write the lyrics · 10 credits":"🎧 Suno den Text schreiben lassen · 10 Credits")}
+                </button>
+              )}
               {error&&<p className="text-xs text-red-400 bg-red-900 rounded p-2 mt-2">{error}</p>}
             </div>
           </div>
@@ -3428,7 +3535,8 @@ export default function App() {
                   if (s.excludeStyle) items.push([isEn?"Exclude":"Ausschluss", s.excludeStyle]);
                   if (s.instrumental) items.push(["Instrumental", "✓"]);
                   if (s.voicesMode) items.push(["Voices Mode", "✓"]);
-                  if (s.modelMode) items.push([isEn?"Model":"Modell", claudeMode(s.modelMode).icon+" "+((entry.output&&entry.output.claudeModel)||(s.modelMode==="fast"?(isEn?"Fast":"Schnell"):"Premium"))]);
+                  if (entry.output&&entry.output.sunoLyrics) items.push([isEn?"First draft":"Erster Entwurf", "🎧 Suno"]);
+                  else if (s.modelMode) items.push([isEn?"Model":"Modell", claudeMode(s.modelMode).icon+" "+((entry.output&&entry.output.claudeModel)||(s.modelMode==="fast"?(isEn?"Fast":"Schnell"):"Premium"))]);
                   if (s.autoAdvanced) items.push([isEn?"Weirdness/Style":"Weirdness/Style", "AUTO"]);
                   else {
                     if (s.weirdness!==undefined) items.push(["Weirdness", s.weirdness+"%"]);
@@ -3481,6 +3589,22 @@ export default function App() {
                 </div>
                 {activeTab==="lyrics"&&(
                   <div>
+                    {output.sunoLyrics&&(
+                      <div className="mb-3 px-3 py-2 rounded-lg bg-zinc-900 border border-zinc-800 flex flex-wrap items-center justify-between gap-2">
+                        <p className="text-[11px] text-zinc-400 leading-snug">
+                          {output.lyrics===output.sunoLyrics
+                            ?(isEn?"🎧 Lyrics by Suno. Send them as they are, or let Claude polish them with “Optimize”.":"🎧 Text von Suno. So senden oder mit „Optimieren“ von Claude überarbeiten lassen.")
+                            :(isEn?"✨ Suno's draft, reworked.":"✨ Suno-Entwurf, überarbeitet.")}
+                        </p>
+                        {output.lyrics!==output.sunoLyrics&&(
+                          <button disabled={loadingLyrics||optimizingLyrics}
+                            onClick={function(){ patchOutput(currentEntryTs, function(prev){ return {lyrics:prev.sunoLyrics, title:prev.sunoTitle||prev.title}; }); }}
+                            className="text-[11px] text-orange-300 underline disabled:opacity-50">
+                            {isEn?"Back to Suno's text":"Zurück zum Suno-Text"}
+                          </button>
+                        )}
+                      </div>
+                    )}
                     <ActionBar onRegen={regenLyrics} onOptimize={optimizeLyrics}
                       loadingRegen={loadingLyrics} loadingOptimize={optimizingLyrics} t={t}/>
                     <OutputSection title={t.lyricsTitle} subtitle={t.lyricsSubtitle}
