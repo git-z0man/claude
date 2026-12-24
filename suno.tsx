@@ -1926,8 +1926,25 @@ export default function App() {
     finally{ setCreativeAnalyzing(false); }
   }
 
-  function settingsParts() {
-    var p=[];
+  // Optimizing works on one song, so what the song is comes from that song. The
+  // form may have moved on to the next one since. Only the technical side
+  // (model, Max Mode, Variety, length, sliders) follows the form.
+  function songSettings(ts) {
+    var now = snapshotSettings(), tech = {};
+    ["sunoModel","sunoRev","maxMode","variety","durationMode","durationSec","weirdness","styleInf","autoAdvanced"]
+      .forEach(function(k){ tech[k] = now[k]; });
+    var entry = history.find(function(e){ return e.ts===ts; });
+    return Object.assign({}, now, entry && entry.settings, tech);
+  }
+  function settingsParts(song) {
+    var p=[], s = song || snapshotSettings();
+    var genres=s.genres||[], artists=s.artists||[], moods=s.moods||[], energy=s.energy, tempoTerm=s.tempoTerm,
+      bpmMin=s.bpmMin, bpmMax=s.bpmMax, songKey=s.songKey, dynamics=s.dynamics||[], prodFx=s.prodFx||[],
+      instrumental=s.instrumental, vocalType=s.vocalType, vocalTone=s.vocalTone, accent=s.accent, era=s.era, lang=s.lang,
+      structure=s.structure||[], lyricThemes=s.lyricThemes||[], lyricContent=s.lyricContent, voicesMode=s.voicesMode,
+      autoAdvanced=s.autoAdvanced, weirdness=s.weirdness, styleInf=s.styleInf, sunoModel=s.sunoModel, maxMode=s.maxMode,
+      variety=s.variety, durationMode=s.durationMode, durationSec=s.durationSec, excludeStyle=s.excludeStyle,
+      titleSugg=s.titleSugg||"", ownLyrics=s.ownLyrics, description=s.description;
     if(genres.length)
       p.push("Genres: "+genres.join(", "));
     if(artists.length)
@@ -1947,8 +1964,10 @@ export default function App() {
     if(vocalTone && !instr) p.push("Vocal tone: "+vocalTone);
     if(accent && !instr)   p.push("Accent: "+accent+" (maintain consistently throughout)");
     if(era)                p.push("Era: "+era);
-    p.push("Song language: "+(lang||"English")+
-      " — ALL lyrics MUST be written exclusively in this language. Do NOT use any other language.");
+    p.push(song
+      ? "Song language: the language the lyrics below are written in. Do NOT translate them, not even the title."
+      : "Song language: "+(lang||"English")+
+        " — ALL lyrics MUST be written exclusively in this language. Do NOT use any other language.");
     if(structure.length)   p.push("Structure: "+structure.join(" > "));
     if(lyricThemes.length) p.push("Themes: "+lyricThemes.join(", "));
     if(lyricContent)       p.push("Lyric content: "+lyricContent);
@@ -1995,18 +2014,19 @@ export default function App() {
     return ["Lyric angle: "+angle].concat(recent.length
       ? ["Recent lyrics (do NOT reuse anything from them):\n"+recent.map(function(r){ return "- "+r; }).join("\n")] : []);
   }
-  async function callSong(extra) {
-    return await callAPI(SYSTEM_PROMPT, settingsParts().concat(extra).join("\n"));
+  async function callSong(extra, song) {
+    return await callAPI(SYSTEM_PROMPT, settingsParts(song).concat(extra).join("\n"));
   }
   // Regenerate/Optimize patch the entry that was on screen when the call
   // started, also in the history, so switching entries does not throw the
   // improved version away.
   var curTsRef = useRef(null);
   useEffect(function(){ curTsRef.current = currentEntryTs; }, [currentEntryTs]);
-  function patchOutput(ts, patch) {
+  // settings: given when the form was used for it, so the song remembers them.
+  function patchOutput(ts, patch, settings) {
     if (ts!=null) setHistory(function(h){
       return h.map(function(e){
-        return e.ts===ts ? Object.assign({}, e, {output:Object.assign({}, e.output, patch(e.output))}) : e;
+        return e.ts===ts ? Object.assign({}, e, {output:Object.assign({}, e.output, patch(e.output))}, settings && {settings:settings}) : e;
       });
     });
     if (curTsRef.current===ts) setOutput(function(prev){ return prev ? Object.assign({}, prev, patch(prev)) : prev; });
@@ -2035,7 +2055,8 @@ export default function App() {
   }
   // "Free idea" may fill the vocal field with a sentence ("slightly raspy male
   // lead with crowd chants"), so look for the word, not for the list entry.
-  function vocalGender() {
+  function vocalGender(vt) {
+    var vocalType = vt===undefined ? snapshotSettings().vocalType : vt;
     var f = /\bfemale\b/i.test(vocalType), m = /\bmale\b/i.test(vocalType);
     return f===m ? "" : f ? "female" : "male";
   }
@@ -2071,13 +2092,25 @@ export default function App() {
   }
   // The settings block for sending the finished text later on. AUTO is Claude's
   // job elsewhere; here no Claude is involved, so it means the project values.
-  function currentSettingsBlock() {
-    var g = {male:"Male", female:"Female"}[vocalGender()] || "not set";
+  function settingsBlock(st) {
+    var sunoModel=st.sunoModel, maxMode=st.maxMode, variety=st.variety, durationMode=st.durationMode, durationSec=st.durationSec,
+      autoAdvanced=st.autoAdvanced, weirdness=st.weirdness, styleInf=st.styleInf;
+    var g = {male:"Male", female:"Female"}[vocalGender(st.vocalType)] || "not set";
     return ["Model: "+sunoModel, "Max Mode: "+(maxMode?"On":"Off"), "Variety: "+variety, "Vocal Gender: "+g,
       "Duration: "+(durationMode==="auto" ? "Auto" : fmtDuration(durationSec))]
       .concat(["Weirdness: "+(autoAdvanced?40:weirdness)+"%", "Style Influence: "+(autoAdvanced?75:styleInf)+"%"]).join("\n");
   }
   var [drafting, setDrafting] = useState(false);
+  // Everything back to what Suno wrote. Songs optimized before 24 Dec 2026 did
+  // not keep Exclude and settings; those come from the song's own settings.
+  function restoreSunoDraft(ts) {
+    var st = songSettings(ts);
+    patchOutput(ts, function(prev){
+      return {lyrics:prev.sunoLyrics, title:prev.sunoTitle||prev.title, style:prev.sunoStyle||prev.style,
+        exclude:prev.sunoExclude==null ? cleanExclude(st.excludeStyle) : prev.sunoExclude,
+        advanced:prev.sunoAdvanced || settingsBlock(st)};
+    });
+  }
   async function sunoDraft() {
     if (drafting || !mcp) return;
     var body = sunoDraftRequest();
@@ -2101,7 +2134,7 @@ export default function App() {
       }
       if (!draft) throw {code: "no_lyrics"};
       var out = Object.assign(draft, {
-        exclude: cleanExclude(excludeStyle), advanced: currentSettingsBlock(), instrumental: false,
+        exclude: cleanExclude(excludeStyle), advanced: settingsBlock(snapshotSettings()), instrumental: false,
         sunoLyrics: draft.lyrics, sunoTitle: draft.title, sunoTakes: takes
       });
       setOutput(out); pushHistory(out);
@@ -2127,7 +2160,7 @@ export default function App() {
         "Neue Lyrics enthielten keinen verwertbaren Text. Erneut versuchen.");
       patchOutput(ts, function(prev){
         return {lyrics:p.lyrics||prev.lyrics, title:p.title||prev.title};
-      });
+      }, snapshotSettings());
       setError("");
     }catch(e){ setError(e.message||String(e)); }
     finally{ setLoadingLyrics(false); }
@@ -2153,7 +2186,7 @@ export default function App() {
           advanced:p.advanced||prev.advanced,
           exclude:p.exclude||prev.exclude
         };
-      });
+      }, snapshotSettings());
       setError("");
     }catch(e){ setError(e.message||String(e)); }
     finally{ setLoadingStyle(false); }
@@ -2175,7 +2208,7 @@ export default function App() {
         "Lyrics to optimize:",(output&&output.lyrics)||"",
         LYRIC_CHECKS,
         "Same theme. Output ONLY # 1. LYRICS and # 5. TITLE."
-      ]);
+      ], songSettings(ts));
       var p=parseOutput(txt);
       assertComplete(p, ["lyrics"],
         "Optimization returned no usable lyrics. Try again.",
@@ -2183,7 +2216,8 @@ export default function App() {
       patchOutput(ts, function(prev){
         var next = {lyrics:p.lyrics||prev.lyrics, title:p.title||prev.title};
         if (draft) Object.assign(next, {style:p.style||prev.style, exclude:p.exclude||prev.exclude,
-          advanced:p.advanced||prev.advanced, sunoStyle:prev.sunoStyle||prev.style});
+          advanced:p.advanced||prev.advanced, sunoStyle:prev.sunoStyle||prev.style,
+          sunoExclude:prev.sunoStyle ? prev.sunoExclude : (prev.exclude||""), sunoAdvanced:prev.sunoStyle ? prev.sunoAdvanced : prev.advanced});
         return next;
       });
       setError("");
@@ -2195,10 +2229,11 @@ export default function App() {
     var ts=currentEntryTs;
     try{
       var txt=await callSong([
+        "Lyrics (context, stay as they are):",(output&&output.lyrics)||"",
         "Style to optimize:",(output&&output.style)||"",
         "CRITICAL: under 1000 chars. No artist names. " +
         "Output ONLY # 2. STYLE, # 3. EXCLUDE and # 4. SETTINGS."
-      ]);
+      ], songSettings(ts));
       var p=parseOutput(txt);
       assertComplete(p, ["style","exclude"],
         "Optimization returned no usable style. Try again.",
@@ -3625,7 +3660,7 @@ export default function App() {
                         </p>
                         {output.lyrics!==output.sunoLyrics&&(
                           <button disabled={loadingLyrics||optimizingLyrics}
-                            onClick={function(){ patchOutput(currentEntryTs, function(prev){ return {lyrics:prev.sunoLyrics, title:prev.sunoTitle||prev.title, style:prev.sunoStyle||prev.style}; }); }}
+                            onClick={function(){ restoreSunoDraft(currentEntryTs); }}
                             className="text-[11px] text-orange-300 underline disabled:opacity-50">
                             {isEn?"Back to Suno's version":"Zurück zur Suno-Fassung"}
                           </button>
