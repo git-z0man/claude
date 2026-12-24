@@ -2020,6 +2020,12 @@ export default function App() {
     }catch(e){ setError(e.message||String(e)); }
     finally{ setLoading(false); }
   }
+  // "Free idea" may fill the vocal field with a sentence ("slightly raspy male
+  // lead with crowd chants"), so look for the word, not for the list entry.
+  function vocalGender() {
+    var f = /\bfemale\b/i.test(vocalType), m = /\bmale\b/i.test(vocalType);
+    return f===m ? "" : f ? "female" : "male";
+  }
   // Suno writes the first version. Only what the song is about and how it should
   // sound goes along: no structure, no lyric rules of ours, no artist list. A
   // name inside the typed idea stays; Suno replaces it and says so.
@@ -2045,18 +2051,18 @@ export default function App() {
       model: sunoModel,
       idempotency_key: newSunoKey()
     };
-    if (vocalType==="Male Vocal") body.vocal_gender = "male";
-    if (vocalType==="Female Vocal") body.vocal_gender = "female";
+    if (vocalGender()) body.vocal_gender = vocalGender();
     if (!autoAdvanced) body.controls = {weirdness: weirdness/100, style_influence: styleInf/100};
     if (durationMode!=="auto") { body.duration = durationSec; body.duration_strict = false; }
     return body;
   }
-  // The settings block for sending the finished text later on.
+  // The settings block for sending the finished text later on. AUTO is Claude's
+  // job elsewhere; here no Claude is involved, so it means the project values.
   function currentSettingsBlock() {
-    var g = vocalType==="Male Vocal" ? "Male" : vocalType==="Female Vocal" ? "Female" : "not set";
+    var g = {male:"Male", female:"Female"}[vocalGender()] || "not set";
     return ["Model: "+sunoModel, "Max Mode: "+(maxMode?"On":"Off"), "Variety: "+variety, "Vocal Gender: "+g,
       "Duration: "+(durationMode==="auto" ? "Auto" : fmtDuration(durationSec))]
-      .concat(autoAdvanced ? [] : ["Weirdness: "+weirdness+"%", "Style Influence: "+styleInf+"%"]).join("\n");
+      .concat(["Weirdness: "+(autoAdvanced?40:weirdness)+"%", "Style Influence: "+(autoAdvanced?75:styleInf)+"%"]).join("\n");
   }
   var [drafting, setDrafting] = useState(false);
   async function sunoDraft() {
