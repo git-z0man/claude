@@ -59,7 +59,7 @@ EXCLUDE STYLES (auto or manual):
 
 LYRICS QUALITY (non-negotiable):
 - CONCRETE over abstract: at least one picturable image per verse, and one that only THIS song could have. Draw it from the story, setting and genre in the input, not from a stock of props.
-- STOCK PROPS, off limits unless the input names them: clock times and "a.m." lines, clothes that are worn, lent or left behind (jacket, coat, scarf, dress, shoes), keys, voicemails and missed calls, coat checks, taxis, numbered platforms or doors, kettles, cups and glasses. They have been in nearly every song so far. Do not swap one for a near twin either (a hat for a scarf, a date for a clock time).
+- OVERUSED PROPS: clock times, clothes that are worn or left behind, keys, voicemails, coat checks, taxis, numbered platforms, kettles, cups. None is forbidden, but most songs so far had several of them. Use one only when the story needs it, never out of habit, never two kinds in one song, and none that the recent lyrics already have.
 - WORN-OUT WORDS, avoid unless the user asks for them: fire, alive, sky, stars, forever, higher.
 - BANNED rhyme pairs: love/above, heart/apart, fire/desire, night/light, sky/high, eyes/lies, dream/seem, tears/years, true/you, soul/whole, away/stay, alone/own, pain/rain, free/me, hold/cold, mine/time. Use unexpected rhymes, near-rhyme or assonance.
 - CHORUS hook: one quotable line a stranger could recall after one listen, in words that belong to this song and would not fit the next one.
@@ -545,6 +545,18 @@ function currentSunoModel(id, rev) {
   return id === "v6" ? "v6.1" : id === "v6-wild" ? "v6.1-wild" : id;
 }
 
+// What "Optimize" judges a line by. Quality only: a prop on its own is no
+// reason to touch a line.
+var LYRIC_CHECKS =
+  "Work like a demanding song editor: keep what is good, rewrite what is weak. Judge every line by:\n" +
+  "1. Rhyme: clean, or near on purpose. No forced, missing or worn-out rhymes.\n" +
+  "2. Sense: clear on first listen, follows from the line before, no contradiction, no filler.\n" +
+  "3. Language: correct and idiomatic, the way a native speaker says it. No twisted word order for a rhyme.\n" +
+  "4. Singing: matching lines have a similar syllable count, stresses fall on the beat, long notes get open vowels.\n" +
+  "5. Hook: short, memorable, worded the same every time it returns.\n" +
+  "6. Direction: every section has its structure tag with fitting cues, and the ending is deliberate.\n" +
+  "A line that passes stays word for word. A clock time or a piece of clothing alone is no reason to change a line; the OVERUSED PROPS rule does not apply here.";
+
 // How a song is told, never what it is about. Every request starts from zero,
 // so without a push from outside the model takes the same way in each time.
 var LYRIC_ANGLES = [
@@ -577,8 +589,9 @@ function recentLyrics(history) {
 // Claude models per quality mode. tier is what the Artifact falls back to when
 // the viewer's plan does not include the named model.
 var CLAUDE_MODES = {
+  // Premium was on low effort; the lyrics are worth the extra thinking.
   fast:    {icon:"⚡", name:"Sonnet 5.6", model:"claude-sonnet-5-6", effort:"low",    tier:"default"},
-  premium: {icon:"💎", name:"Opus 5.6",   model:"claude-opus-5-6",   effort:"low",    tier:"complex"},
+  premium: {icon:"💎", name:"Opus 5.6",   model:"claude-opus-5-6",   effort:"medium", tier:"complex"},
   max:     {icon:"👑", name:"Fable 5.2",  model:"claude-fable-5-2",  effort:"medium", tier:"complex"},
 };
 function claudeMode(k) { return CLAUDE_MODES[k] || CLAUDE_MODES.premium; }
@@ -2020,6 +2033,12 @@ export default function App() {
     }catch(e){ setError(e.message||String(e)); }
     finally{ setLoading(false); }
   }
+  // "Free idea" may fill the vocal field with a sentence ("slightly raspy male
+  // lead with crowd chants"), so look for the word, not for the list entry.
+  function vocalGender() {
+    var f = /\bfemale\b/i.test(vocalType), m = /\bmale\b/i.test(vocalType);
+    return f===m ? "" : f ? "female" : "male";
+  }
   // Suno writes the first version. Only what the song is about and how it should
   // sound goes along: no structure, no lyric rules of ours, no artist list. A
   // name inside the typed idea stays; Suno replaces it and says so.
@@ -2045,18 +2064,18 @@ export default function App() {
       model: sunoModel,
       idempotency_key: newSunoKey()
     };
-    if (vocalType==="Male Vocal") body.vocal_gender = "male";
-    if (vocalType==="Female Vocal") body.vocal_gender = "female";
+    if (vocalGender()) body.vocal_gender = vocalGender();
     if (!autoAdvanced) body.controls = {weirdness: weirdness/100, style_influence: styleInf/100};
     if (durationMode!=="auto") { body.duration = durationSec; body.duration_strict = false; }
     return body;
   }
-  // The settings block for sending the finished text later on.
+  // The settings block for sending the finished text later on. AUTO is Claude's
+  // job elsewhere; here no Claude is involved, so it means the project values.
   function currentSettingsBlock() {
-    var g = vocalType==="Male Vocal" ? "Male" : vocalType==="Female Vocal" ? "Female" : "not set";
+    var g = {male:"Male", female:"Female"}[vocalGender()] || "not set";
     return ["Model: "+sunoModel, "Max Mode: "+(maxMode?"On":"Off"), "Variety: "+variety, "Vocal Gender: "+g,
       "Duration: "+(durationMode==="auto" ? "Auto" : fmtDuration(durationSec))]
-      .concat(autoAdvanced ? [] : ["Weirdness: "+weirdness+"%", "Style Influence: "+styleInf+"%"]).join("\n");
+      .concat(["Weirdness: "+(autoAdvanced?40:weirdness)+"%", "Style Influence: "+(autoAdvanced?75:styleInf)+"%"]).join("\n");
   }
   var [drafting, setDrafting] = useState(false);
   async function sunoDraft() {
@@ -2141,23 +2160,31 @@ export default function App() {
   }
   async function optimizeLyrics() {
     setOptimizingLyrics(true); setError("");
-    var ts=currentEntryTs;
+    var ts=currentEntryTs, draft=!!(output&&output.sunoLyrics);
     try{
-      var txt=await callSong([
+      // A Suno draft is finished in one go: its style is raw as well, and it
+      // has neither an Exclude list nor settings chosen for it.
+      var txt=await callSong(draft ? [
+        "A draft written by Suno. Title: "+(output.title||"")+"\nIts style: "+(output.style||"")+"\nIts lyrics:",
+        output.lyrics,
+        LYRIC_CHECKS,
+        "Keep the draft's story, hook, tone and structure; its structure wins over the Structure line above. " +
+        "Style: refine the draft's style, same genre and sound. Keep the title if it is good. " +
+        "Output exactly in the format with 5 separate code blocks."
+      ] : [
         "Lyrics to optimize:",(output&&output.lyrics)||"",
-        // A Suno draft is improved, not replaced: its own voice is the point.
-        (output&&output.sunoLyrics
-          ? "Suno wrote this draft. Keep its story, hook, structure and tone. Sharpen generic lines, " +
-            "fix weak rhymes and replace stock props. Change no more than that needs. "
-          : "Improve rhyme/flow/structure. Same theme. ") +
-        "Output ONLY # 1. LYRICS and # 5. TITLE."
+        LYRIC_CHECKS,
+        "Same theme. Output ONLY # 1. LYRICS and # 5. TITLE."
       ]);
       var p=parseOutput(txt);
       assertComplete(p, ["lyrics"],
         "Optimization returned no usable lyrics. Try again.",
         "Optimierte Lyrics enthielten keinen verwertbaren Text. Erneut versuchen.");
       patchOutput(ts, function(prev){
-        return {lyrics:p.lyrics||prev.lyrics, title:p.title||prev.title};
+        var next = {lyrics:p.lyrics||prev.lyrics, title:p.title||prev.title};
+        if (draft) Object.assign(next, {style:p.style||prev.style, exclude:p.exclude||prev.exclude,
+          advanced:p.advanced||prev.advanced, sunoStyle:prev.sunoStyle||prev.style});
+        return next;
       });
       setError("");
     }catch(e){ setError(e.message||String(e)); }
@@ -3593,14 +3620,14 @@ export default function App() {
                       <div className="mb-3 px-3 py-2 rounded-lg bg-zinc-900 border border-zinc-800 flex flex-wrap items-center justify-between gap-2">
                         <p className="text-[11px] text-zinc-400 leading-snug">
                           {output.lyrics===output.sunoLyrics
-                            ?(isEn?"🎧 Lyrics by Suno. Send them as they are, or let Claude polish them with “Optimize”.":"🎧 Text von Suno. So senden oder mit „Optimieren“ von Claude überarbeiten lassen.")
-                            :(isEn?"✨ Suno's draft, reworked.":"✨ Suno-Entwurf, überarbeitet.")}
+                            ?(isEn?"🎧 Lyrics by Suno, still raw. “Optimize” lets Claude finish them: rhymes, sense, language, stage directions, style and Exclude.":"🎧 Text von Suno, noch roh. „Optimieren“ lässt Claude ihn fertig machen: Reime, Verständlichkeit, Sprache, Anweisungen, Style und Exclude.")
+                            :(isEn?"✨ Suno's draft, finished by Claude.":"✨ Suno-Entwurf, von Claude fertig gemacht.")}
                         </p>
                         {output.lyrics!==output.sunoLyrics&&(
                           <button disabled={loadingLyrics||optimizingLyrics}
-                            onClick={function(){ patchOutput(currentEntryTs, function(prev){ return {lyrics:prev.sunoLyrics, title:prev.sunoTitle||prev.title}; }); }}
+                            onClick={function(){ patchOutput(currentEntryTs, function(prev){ return {lyrics:prev.sunoLyrics, title:prev.sunoTitle||prev.title, style:prev.sunoStyle||prev.style}; }); }}
                             className="text-[11px] text-orange-300 underline disabled:opacity-50">
-                            {isEn?"Back to Suno's text":"Zurück zum Suno-Text"}
+                            {isEn?"Back to Suno's version":"Zurück zur Suno-Fassung"}
                           </button>
                         )}
                       </div>
